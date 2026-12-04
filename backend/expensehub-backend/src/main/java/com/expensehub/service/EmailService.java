@@ -53,7 +53,15 @@ public class EmailService {
                 </div>
                 """.formatted(verificationLink, otp);
 
-        sendHtmlEmail(toEmail, subject, html, "verification email");
+        try {
+            sendHtmlEmail(toEmail, subject, html, "verification email");
+        } catch (Exception e) {
+            log.error(
+                    "Email sending failed. DEMO OTP for {}: {}",
+                    toEmail,
+                    otp
+            );
+        }
     }
 
     public void sendPasswordResetEmail(String toEmail, String token) {
@@ -112,7 +120,15 @@ public class EmailService {
                 </div>
                 """.formatted(otp);
 
-        sendHtmlEmail(toEmail, subject, html, "password reset OTP email");
+        try {
+            sendHtmlEmail(toEmail, subject, html, "password reset OTP email");
+        } catch (Exception e) {
+            log.error(
+                    "Email sending failed. DEMO password-reset OTP for {}: {}",
+                    toEmail,
+                    otp
+            );
+        }
     }
 
     private void sendHtmlEmail(
