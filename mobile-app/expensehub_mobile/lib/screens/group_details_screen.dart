@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:expensehub_mobile/widgets/eh_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -9,10 +11,16 @@ import '../models/group_expense.dart';
 import '../models/settlement_record.dart';
 import '../models/settlement_suggestion.dart';
 import '../services/group_service.dart';
+import '../services/cache_service.dart';
 import 'group_add_expense_screen.dart';
 import 'group_expense_detail_screen.dart';
 import 'group_info_screen.dart';
 import 'group_deleted_expenses_screen.dart';
+import '../services/offline_action_service.dart';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+
+import '../widgets/offline_banner.dart';
 
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
@@ -35,9 +43,11 @@ class GroupDetailsScreen extends StatefulWidget {
 class _GroupDetailsScreenState extends State<GroupDetailsScreen>
     with SingleTickerProviderStateMixin {
   final GroupService _groupService = GroupService();
+  final CacheService _cacheService = CacheService();
+  final OfflineActionService _offlineActionService = OfflineActionService();
   String? _currentUserId;
   late final TabController _tabController;
-
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   final Set<String> _selectedExpenseIds = {};
 
   bool get _isSelectionMode => _selectedExpenseIds.isNotEmpty;
@@ -61,32 +71,170 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
     _loadCurrentUser();
     _tabController = TabController(length: 4, vsync: this);
     _refreshData();
+    _saveRecentGroup();
+    _startConnectivityListener();
+  }
+
+  void _startConnectivityListener() {
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+      connectivityResult,
+    ) async {
+      final bool isOnline;
+
+      if (connectivityResult is List<ConnectivityResult>) {
+        isOnline = !connectivityResult.contains(ConnectivityResult.none);
+      } else {
+        isOnline = connectivityResult != ConnectivityResult.none;
+      }
+
+      if (isOnline && mounted) {
+        await _offlineActionService.processQueue();
+        _refreshData();
+        _loadDeletedExpensesCount();
+      }
+    });
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     super.dispose();
-
+    _connectivitySubscription?.cancel();
     _expenseSearchController.dispose();
   }
 
   void _refreshData() {
     setState(() {
-      _expensesFuture = _groupService.getGroupExpenses(widget.group.id);
-
-      _balancesFuture = _groupService.getGroupBalances(widget.group.id);
-
-      _settlementsFuture = _groupService.getSettlementSuggestions(
-        widget.group.id,
-      );
-
-      _settlementHistoryFuture = _groupService.getSettlementHistory(
-        widget.group.id,
-      );
+      _expensesFuture = _loadExpenses();
+      _balancesFuture = _loadBalances();
+      _settlementsFuture = _loadSettlements();
+      _settlementHistoryFuture = _loadSettlementHistory();
 
       _loadDeletedExpensesCount();
     });
+  }
+
+  Future<void> _saveRecentGroup() async {
+    try {
+      final recent = await _cacheService.getCachedList('recent_group_ids');
+      final ids = recent.cast<String>().toList();
+
+      ids.remove(widget.group.id);
+      ids.insert(0, widget.group.id);
+
+      if (ids.length > 3) ids.removeRange(3, ids.length);
+
+      await _cacheService.saveCache('recent_group_ids', ids);
+    } catch (_) {
+      // Ignore
+    }
+  }
+
+  Future<List<GroupExpense>> _loadExpenses() async {
+    final cacheKey = 'group_expenses_${widget.group.id}';
+
+    try {
+      final expenses = await _groupService.getGroupExpenses(widget.group.id);
+
+      await _cacheService.saveCache(
+        cacheKey,
+        expenses.map((e) => e.toJson()).toList(),
+      );
+
+      return expenses;
+    } catch (error) {
+      final cached = await _cacheService.getCachedList(cacheKey);
+
+      if (cached.isNotEmpty) {
+        return cached
+            .map((item) => GroupExpense.fromJson(item as Map<String, dynamic>))
+            .toList();
+      }
+
+      throw Exception(getFriendlyError(error));
+    }
+  }
+
+  Future<List<GroupBalance>> _loadBalances() async {
+    final cacheKey = 'group_balances_${widget.group.id}';
+
+    try {
+      final balances = await _groupService.getGroupBalances(widget.group.id);
+
+      await _cacheService.saveCache(
+        cacheKey,
+        balances.map((b) => b.toJson()).toList(),
+      );
+
+      return balances;
+    } catch (error) {
+      final cached = await _cacheService.getCachedList(cacheKey);
+
+      if (cached.isNotEmpty) {
+        return cached
+            .map((item) => GroupBalance.fromJson(item as Map<String, dynamic>))
+            .toList();
+      }
+
+      throw Exception(getFriendlyError(error));
+    }
+  }
+
+  Future<List<SettlementSuggestion>> _loadSettlements() async {
+    final cacheKey = 'group_settlements_${widget.group.id}';
+
+    try {
+      final settlements = await _groupService.getSettlementSuggestions(
+        widget.group.id,
+      );
+
+      await _cacheService.saveCache(
+        cacheKey,
+        settlements.map((s) => s.toJson()).toList(),
+      );
+
+      return settlements;
+    } catch (error) {
+      final cached = await _cacheService.getCachedList(cacheKey);
+
+      if (cached.isNotEmpty) {
+        return cached
+            .map(
+              (item) =>
+                  SettlementSuggestion.fromJson(item as Map<String, dynamic>),
+            )
+            .toList();
+      }
+
+      throw Exception(getFriendlyError(error));
+    }
+  }
+
+  Future<List<SettlementRecord>> _loadSettlementHistory() async {
+    final cacheKey = 'group_settlement_history_${widget.group.id}';
+
+    try {
+      final history = await _groupService.getSettlementHistory(widget.group.id);
+
+      await _cacheService.saveCache(
+        cacheKey,
+        history.map((h) => h.toJson()).toList(),
+      );
+
+      return history;
+    } catch (error) {
+      final cached = await _cacheService.getCachedList(cacheKey);
+
+      if (cached.isNotEmpty) {
+        return cached
+            .map(
+              (item) => SettlementRecord.fromJson(item as Map<String, dynamic>),
+            )
+            .toList();
+      }
+
+      throw Exception(getFriendlyError(error));
+    }
   }
 
   void _showPremiumSnackBar({
@@ -199,6 +347,49 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
     if (confirmed != true) return;
 
     try {
+      final connectivityResult = await Connectivity().checkConnectivity();
+      final bool isOffline;
+
+      if (connectivityResult is List<ConnectivityResult>) {
+        isOffline = connectivityResult.contains(ConnectivityResult.none);
+      } else {
+        isOffline = connectivityResult == ConnectivityResult.none;
+      }
+
+      if (isOffline) {
+        for (final expenseId in _selectedExpenseIds) {
+          if (expenseId.startsWith('offline_')) {
+            // Offline-added expense — cancel the pending add
+            await _offlineActionService.cancelPendingAction(
+              'add_group_expense',
+              expenseId,
+            );
+          } else {
+            // Normal expense — queue the delete
+            await _offlineActionService.queueAction('delete_group_expense', {
+              'groupId': widget.group.id,
+              'expenseId': expenseId,
+            });
+          }
+
+          await _removeExpenseFromCache(expenseId);
+        }
+
+        if (!mounted) return;
+
+        _showPremiumSnackBar(
+          message: '${_selectedExpenseIds.length} delete(s) saved offline',
+          icon: Icons.cloud_off_rounded,
+          color: kMuted,
+        );
+
+        setState(() {
+          _selectedExpenseIds.clear();
+        });
+        _refreshData();
+        return;
+      }
+
       for (final expenseId in _selectedExpenseIds) {
         await _groupService.deleteGroupExpense(
           groupId: widget.group.id,
@@ -315,6 +506,36 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
         (member) => member.name == suggestion.paidToName,
       );
 
+      // Check connectivity — if offline, queue the action
+      final connectivityResult = await Connectivity().checkConnectivity();
+      final bool isOffline;
+
+      if (connectivityResult is List<ConnectivityResult>) {
+        isOffline = connectivityResult.contains(ConnectivityResult.none);
+      } else {
+        isOffline = connectivityResult == ConnectivityResult.none;
+      }
+
+      if (isOffline) {
+        await _offlineActionService.queueAction('record_settlement', {
+          'groupId': widget.group.id,
+          'paidBy': payer.id,
+          'paidTo': receiver.id,
+          'amount': amount,
+          'settlementDate': DateTime.now().toIso8601String().substring(0, 10),
+          'addToPersonalFinance': addToPersonalFinance,
+        });
+
+        if (!mounted) return;
+
+        _showPremiumSnackBar(
+          message: 'Saved offline — will sync when online',
+          icon: Icons.cloud_off_rounded,
+          color: kMuted,
+        );
+        return;
+      }
+
       await _groupService.recordSettlement(
         groupId: widget.group.id,
         paidBy: payer.id,
@@ -378,26 +599,81 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
     if (confirmed != true) return;
 
     try {
+      // Check connectivity — handles both single value and list API versions
+      final connectivityResult = await Connectivity().checkConnectivity();
+      final bool isOffline;
+
+      if (connectivityResult is List<ConnectivityResult>) {
+        isOffline = connectivityResult.contains(ConnectivityResult.none);
+      } else {
+        isOffline = connectivityResult == ConnectivityResult.none;
+      }
+
+      if (isOffline) {
+        if (expense.id.startsWith('offline_')) {
+          // This expense was added offline and never synced.
+          // Cancel the pending add instead of queueing a delete.
+          await _offlineActionService.cancelPendingAction(
+            'add_group_expense',
+            expense.id,
+          );
+
+          await _removeExpenseFromCache(expense.id);
+
+          if (!mounted) return;
+
+          _showPremiumSnackBar(
+            message: 'Offline expense removed',
+            icon: Icons.delete_outline_rounded,
+            color: kExpenseColor,
+          );
+
+          _refreshData();
+          return;
+        }
+        await _offlineActionService.queueAction('delete_group_expense', {
+          'groupId': widget.group.id,
+          'expenseId': expense.id,
+        });
+        await _removeExpenseFromCache(expense.id);
+
+        if (!mounted) return;
+
+        _showPremiumSnackBar(
+          message: 'Delete saved offline — will sync when online',
+          icon: Icons.cloud_off_rounded,
+          color: kMuted,
+        );
+        _refreshData();
+        return;
+      }
+
       await _groupService.deleteGroupExpense(
         groupId: widget.group.id,
         expenseId: expense.id,
       );
-
-      if (!mounted) return;
-
-      _showPremiumSnackBar(
-        message: 'Expense deleted successfully',
-        icon: Icons.delete_outline_rounded,
-        color: kExpenseColor,
-      );
-
-      _refreshData();
     } catch (error) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(getFriendlyError(error))));
     }
+  }
+
+  Future<void> _removeExpenseFromCache(String expenseId) async {
+    final cacheKey = 'group_expenses_${widget.group.id}';
+
+    final cached = await _cacheService.getCachedList(cacheKey);
+
+    final updated = cached.where((item) {
+      if (item is! Map<String, dynamic>) return true;
+
+      final cachedId = item['id']?.toString() ?? '';
+
+      return cachedId != expenseId.toString();
+    }).toList();
+
+    await _cacheService.saveCache(cacheKey, updated);
   }
 
   @override
@@ -498,6 +774,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
       ),
       body: Column(
         children: [
+          const OfflineBanner(),
           const SizedBox(height: 4),
           _GroupTabs(controller: _tabController),
           Expanded(
@@ -543,7 +820,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
-                snapshot.error.toString(),
+                getFriendlyError(snapshot.error!),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: kMuted),
               ),
@@ -579,7 +856,6 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
 
           if (timeA == null || timeB == null) return 0;
 
-          // Newest created expense first
           return timeB.compareTo(timeA);
         });
 
@@ -767,7 +1043,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
-                snapshot.error.toString(),
+                getFriendlyError(snapshot.error!),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: kMuted),
               ),
@@ -888,7 +1164,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
-                snapshot.error.toString(),
+                getFriendlyError(snapshot.error!),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: kMuted),
               ),
@@ -984,7 +1260,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen>
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
-                snapshot.error.toString(),
+                getFriendlyError(snapshot.error!),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: kMuted),
               ),

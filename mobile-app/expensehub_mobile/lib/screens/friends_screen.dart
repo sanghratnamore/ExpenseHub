@@ -5,6 +5,9 @@ import '../services/friend_service.dart';
 import 'add_friend_screen.dart';
 import 'friend_requests_screen.dart';
 import 'friend_profile_screen.dart';
+import '../services/cache_service.dart';
+import '../widgets/offline_banner.dart';
+import '../services/sync_service.dart';
 
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
@@ -23,6 +26,8 @@ class FriendsScreen extends StatefulWidget {
 
 class _FriendsScreenState extends State<FriendsScreen> {
   final FriendService _friendService = FriendService();
+  final CacheService _cacheService = CacheService();
+  final SyncService _syncService = SyncService();
 
   List<Friend> friends = [];
   int requestCount = 0;
@@ -48,10 +53,19 @@ class _FriendsScreenState extends State<FriendsScreen> {
         _friendService.getIncomingRequests(),
       ]);
 
-      if (!mounted) return;
-
       final List<Friend> loadedFriends = results[0] as List<Friend>;
       final requests = results[1] as List;
+
+      // Cache friends + request count for offline use
+      await _cacheService.saveCache(
+        'friends_cache',
+        loadedFriends
+            .map((f) => {'id': f.id, 'name': f.name, 'email': f.email})
+            .toList(),
+      );
+      await _cacheService.saveCache('friend_requests_count', [requests.length]);
+
+      if (!mounted) return;
 
       setState(() {
         friends = loadedFriends;
@@ -59,11 +73,23 @@ class _FriendsScreenState extends State<FriendsScreen> {
         isLoading = false;
       });
     } catch (error) {
+      // Offline — read from cache
+      final cachedFriends = await _cacheService.getCachedList('friends_cache');
+      final cachedCount = await _cacheService.getCachedList(
+        'friend_requests_count',
+      );
+
+      final cached = cachedFriends
+          .map((item) => Friend.fromJson(item as Map<String, dynamic>))
+          .toList();
+
       if (!mounted) return;
 
       setState(() {
-        errorMessage = error.toString();
+        friends = cached;
+        requestCount = cachedCount.isNotEmpty ? (cachedCount.first as int) : 0;
         isLoading = false;
+        errorMessage = cached.isEmpty ? error.toString() : null;
       });
     }
   }
@@ -163,30 +189,39 @@ class _FriendsScreenState extends State<FriendsScreen> {
           const SizedBox(width: 6),
         ],
       ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator(color: kPrimary))
-          : errorMessage != null
-          ? _ErrorView(message: errorMessage!, onRetry: loadFriends)
-          : friends.isEmpty
-          ? const _EmptyFriends()
-          : RefreshIndicator(
-              color: kPrimary,
-              onRefresh: loadFriends,
-              child: ListView.separated(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                itemCount: friends.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final friend = friends[index];
+      body: Column(
+        children: [
+          const OfflineBanner(),
+          Expanded(
+            child: isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: kPrimary),
+                  )
+                : errorMessage != null
+                ? _ErrorView(message: errorMessage!, onRetry: loadFriends)
+                : friends.isEmpty
+                ? const _EmptyFriends()
+                : RefreshIndicator(
+                    color: kPrimary,
+                    onRefresh: loadFriends,
+                    child: ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                      itemCount: friends.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final friend = friends[index];
 
-                  return _FriendTile(
-                    friend: friend,
-                    onTap: () => _openFriendProfile(friend),
-                  );
-                },
-              ),
-            ),
+                        return _FriendTile(
+                          friend: friend,
+                          onTap: () => _openFriendProfile(friend),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -7,6 +7,11 @@ import '../models/group.dart';
 import '../services/category_service.dart';
 import '../services/group_service.dart';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+
+import '../services/cache_service.dart';
+import '../services/offline_action_service.dart';
+
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
 const Color kExpenseColor = Color(0xFFE11D48);
@@ -27,7 +32,8 @@ class GroupAddExpenseScreen extends StatefulWidget {
 class _GroupAddExpenseScreenState extends State<GroupAddExpenseScreen> {
   final GroupService _groupService = GroupService();
   final CategoryService _categoryService = CategoryService();
-
+  final OfflineActionService _offlineActionService = OfflineActionService();
+  final CacheService _cacheService = CacheService();
   final _formKey = GlobalKey<FormState>();
 
   final _descriptionController = TextEditingController();
@@ -57,6 +63,8 @@ class _GroupAddExpenseScreenState extends State<GroupAddExpenseScreen> {
   }
 
   Future<void> _loadCategories() async {
+    final cacheKey = 'expense_categories_cache';
+
     try {
       final allCategories = await _categoryService.getCategories();
 
@@ -65,6 +73,11 @@ class _GroupAddExpenseScreenState extends State<GroupAddExpenseScreen> {
         return type == 'EXPENSE';
       }).toList();
 
+      await _cacheService.saveCache(
+        cacheKey,
+        expenseCategories.map((category) => category.toJson()).toList(),
+      );
+
       if (!mounted) return;
 
       setState(() {
@@ -72,6 +85,27 @@ class _GroupAddExpenseScreenState extends State<GroupAddExpenseScreen> {
         _isLoadingCategories = false;
       });
     } catch (error) {
+      // Offline — read from cache
+      final cached = await _cacheService.getCachedList(cacheKey);
+
+      if (cached.isNotEmpty) {
+        final expenseCategories = cached
+            .map((item) => Category.fromJson(item as Map<String, dynamic>))
+            .where((category) {
+              final type = category.type?.toUpperCase() ?? 'EXPENSE';
+              return type == 'EXPENSE';
+            })
+            .toList();
+
+        if (!mounted) return;
+
+        setState(() {
+          _categories = expenseCategories;
+          _isLoadingCategories = false;
+        });
+        return;
+      }
+
       if (!mounted) return;
 
       setState(() {
@@ -385,6 +419,41 @@ class _GroupAddExpenseScreenState extends State<GroupAddExpenseScreen> {
     });
 
     try {
+      // Check connectivity — handles both single value and list API versions
+      final connectivityResult = await Connectivity().checkConnectivity();
+      final bool isOffline;
+
+      if (connectivityResult is List<ConnectivityResult>) {
+        isOffline = connectivityResult.contains(ConnectivityResult.none);
+      } else {
+        isOffline = connectivityResult == ConnectivityResult.none;
+      }
+
+      if (isOffline) {
+        final localId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
+        await _offlineActionService.queueAction('add_group_expense', {
+          'groupId': widget.group.id.toString(),
+          'description': _descriptionController.text.trim(),
+          'amount': double.parse(_amountController.text.trim()),
+          'expenseDate': _selectedDate.toIso8601String().substring(0, 10),
+          'paidBy': _paidById!,
+          'categoryId': _selectedCategoryId!,
+          'memberIds': _selectedMemberIds,
+          'localId': localId,
+        });
+        await _addExpenseToCache(localId);
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Expense saved offline — will sync when online'),
+          ),
+        );
+
+        Navigator.pop(context, true);
+        return;
+      }
+
       await _groupService.addGroupExpense(
         groupId: widget.group.id.toString(),
         description: _descriptionController.text.trim(),
@@ -410,6 +479,44 @@ class _GroupAddExpenseScreenState extends State<GroupAddExpenseScreen> {
         });
       }
     }
+  }
+
+  Future<void> _addExpenseToCache(String localId) async {
+    final cacheKey = 'group_expenses_${widget.group.id}';
+
+    final cached = await _cacheService.getCachedList(cacheKey);
+
+    final paidByMember = widget.group.members.firstWhere(
+      (member) => member.id.toString() == _paidById,
+      orElse: () => widget.group.members.first,
+    );
+
+    final offlineExpense = {
+      'id': localId, // ← use the passed ID
+      'description': _descriptionController.text.trim(),
+      'amount': double.parse(_amountController.text.trim()),
+      'expenseDate': _selectedDate.toIso8601String().substring(0, 10),
+      'paidById': _paidById,
+      'paidByName': paidByMember.name,
+      'categoryId': _selectedCategoryId,
+      'categoryName': _categories
+          .firstWhere(
+            (category) => category.id == _selectedCategoryId,
+            orElse: () => _categories.isNotEmpty
+                ? _categories.first
+                : Category(id: '', name: 'Other'),
+          )
+          .name,
+      'createdAt': DateTime.now().toIso8601String(),
+      'updatedByName': null,
+      'updatedAt': null,
+      'version': 1,
+      'isPendingSync': true,
+    };
+
+    cached.insert(0, offlineExpense);
+
+    await _cacheService.saveCache(cacheKey, cached);
   }
 
   @override

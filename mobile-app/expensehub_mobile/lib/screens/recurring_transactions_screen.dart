@@ -6,6 +6,8 @@ import '../services/recurring_transaction_service.dart';
 import 'add_expense_screen.dart';
 import 'add_income_screen.dart';
 import 'recurring_transaction_details_sheet.dart';
+import '../services/local_recurring_service.dart';
+import '../services/auth_service.dart';
 
 class RecurringTransactionsScreen extends StatefulWidget {
   const RecurringTransactionsScreen({super.key});
@@ -24,9 +26,10 @@ class _RecurringTransactionsScreenState
   String? errorMessage;
 
   final Set<String> _selectedTransactionIds = {};
+  final LocalRecurringService localRecurringService = LocalRecurringService();
+  final AuthService authService = AuthService();
 
-  bool get _isSelectionMode =>
-      _selectedTransactionIds.isNotEmpty;
+  bool get _isSelectionMode => _selectedTransactionIds.isNotEmpty;
 
   @override
   void initState() {
@@ -40,33 +43,23 @@ class _RecurringTransactionsScreenState
       errorMessage = null;
     });
 
-    try {
-      final result = await recurringService
-          .getRecurringTransactions();
-
+    final userId = await authService.getUserId();
+    if (userId == null) {
       if (!mounted) return;
-
-      result.sort((a, b) {
-        final aDate =
-            a.createdAt ?? a.startDate;
-        final bDate =
-            b.createdAt ?? b.startDate;
-
-        return bDate.compareTo(aDate);
-      });
-
       setState(() {
-        transactions = result;
+        errorMessage = 'Please log in again';
         isLoading = false;
       });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        errorMessage = error.toString();
-        isLoading = false;
-      });
+      return;
     }
+
+    final result = await localRecurringService.getRecurringTransactions(userId);
+
+    if (!mounted) return;
+    setState(() {
+      transactions = result;
+      isLoading = false;
+    });
   }
 
   void _toggleTransactionSelection(String id) {
@@ -86,24 +79,18 @@ class _RecurringTransactionsScreenState
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text(
-            'Delete selected recurring transactions?',
-          ),
+          title: const Text('Delete selected recurring transactions?'),
           content: Text(
             '${_selectedTransactionIds.length} recurring transaction(s) will be deleted.',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(
-                  dialogContext, false),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(
-                  dialogContext, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
               child: const Text('Delete'),
             ),
           ],
@@ -113,46 +100,33 @@ class _RecurringTransactionsScreenState
 
     if (confirmed != true) return;
 
-    try {
-      for (final id in _selectedTransactionIds) {
-        await recurringService
-            .deleteRecurringTransaction(id);
-      }
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${_selectedTransactionIds.length} recurring transaction(s) deleted',
-          ),
-        ),
-      );
-
-      setState(() {
-        _selectedTransactionIds.clear();
-      });
-
-      loadRecurringTransactions();
-    } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content:
-              Text('Delete failed: $error'),
-        ),
-      );
+    // Delete locally first — works offline
+    for (final id in _selectedTransactionIds) {
+      await localRecurringService.markPendingDelete(id);
     }
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${_selectedTransactionIds.length} recurring transaction(s) deleted',
+        ),
+      ),
+    );
+
+    setState(() {
+      _selectedTransactionIds.clear();
+    });
+
+    loadRecurringTransactions();
   }
 
   Future<void> openAddExpense() async {
     final result = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => const AddExpenseScreen(
-          autoRecurring: true,
-        ),
+        builder: (_) => const AddExpenseScreen(autoRecurring: true),
       ),
     );
 
@@ -169,9 +143,7 @@ class _RecurringTransactionsScreenState
     final result = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => const AddIncomeScreen(
-          autoRecurring: true,
-        ),
+        builder: (_) => const AddIncomeScreen(autoRecurring: true),
       ),
     );
 
@@ -184,9 +156,7 @@ class _RecurringTransactionsScreenState
     }
   }
 
-  Future<void> openDetails(
-    RecurringTransaction transaction,
-  ) async {
+  Future<void> openDetails(RecurringTransaction transaction) async {
     await showRecurringDetailsSheet(
       context: context,
       transaction: transaction,
@@ -203,304 +173,176 @@ class _RecurringTransactionsScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title:
-            const Text('Recurring Transactions'),
-      ),
+      appBar: AppBar(title: const Text('Recurring Transactions')),
       body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : errorMessage != null
-              ? Center(
-                  child: Text(errorMessage!),
-                )
-              : transactions.isEmpty
-                  ? _buildEmptyState()
-                  : RefreshIndicator(
-                      onRefresh:
-                          loadRecurringTransactions,
-                      child: Column(
-                        children: [
-                          if (_isSelectionMode)
-                            _buildSelectionBar(),
+          ? Center(child: Text(errorMessage!))
+          : transactions.isEmpty
+          ? _buildEmptyState()
+          : RefreshIndicator(
+              onRefresh: loadRecurringTransactions,
+              child: Column(
+                children: [
+                  if (_isSelectionMode) _buildSelectionBar(),
 
-                          Expanded(
-                            child:
-                                ListView.builder(
-                              padding: const EdgeInsets
-                                  .fromLTRB(
-                                16,
-                                16,
-                                16,
-                                120,
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+                      itemCount: transactions.length,
+                      itemBuilder: (context, index) {
+                        final transaction = transactions[index];
+
+                        final isIncome =
+                            transaction.type.toUpperCase() == 'INCOME';
+
+                        final color = isIncome ? Colors.green : Colors.red;
+
+                        final isSelected = _selectedTransactionIds.contains(
+                          transaction.id,
+                        );
+
+                        return GestureDetector(
+                          onTap: () {
+                            if (_isSelectionMode) {
+                              _toggleTransactionSelection(transaction.id!);
+                              return;
+                            }
+
+                            openDetails(transaction);
+                          },
+                          onLongPress: () {
+                            _toggleTransactionSelection(transaction.id!);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? Colors.blue.shade50
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: isSelected
+                                    ? Colors.blue.shade600
+                                    : Colors.transparent,
+                                width: isSelected ? 1.6 : 0,
                               ),
-                              itemCount: transactions
-                                  .length,
-                              itemBuilder:
-                                  (context, index) {
-                                final transaction =
-                                    transactions[
-                                        index];
-
-                                final isIncome =
-                                    transaction.type
-                                            .toUpperCase() ==
-                                        'INCOME';
-
-                                final color =
-                                    isIncome
-                                        ? Colors.green
-                                        : Colors.red;
-
-                                final isSelected =
-                                    _selectedTransactionIds
-                                        .contains(
-                                            transaction
-                                                .id);
-
-                                return GestureDetector(
-                                  onTap: () {
-                                    if (_isSelectionMode) {
-                                      _toggleTransactionSelection(
-                                        transaction
-                                            .id!,
-                                      );
-                                      return;
-                                    }
-
-                                    openDetails(
-                                        transaction);
-                                  },
-                                  onLongPress: () {
-                                    _toggleTransactionSelection(
-                                      transaction
-                                          .id!,
-                                    );
-                                  },
-                                  child:
-                                      AnimatedContainer(
-                                    duration: const Duration(
-                                        milliseconds:
-                                            180),
-                                    margin: const EdgeInsets
-                                        .only(
-                                        bottom:
-                                            12),
-                                    padding:
-                                        const EdgeInsets
-                                            .all(
-                                            16),
-                                    decoration:
-                                        BoxDecoration(
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.05),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                if (_isSelectionMode) ...[
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    width: 24,
+                                    height: 24,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
                                       color: isSelected
-                                          ? Colors.blue
-                                              .shade50
-                                          : Colors
-                                              .white,
-                                      borderRadius:
-                                          BorderRadius
-                                              .circular(
-                                                  20),
-                                      border:
-                                          Border.all(
+                                          ? Colors.blue.shade600
+                                          : Colors.white,
+                                      borderRadius: BorderRadius.circular(9),
+                                      border: Border.all(
                                         color: isSelected
-                                            ? Colors.blue
-                                                .shade600
-                                            : Colors
-                                                .transparent,
-                                        width: isSelected
-                                            ? 1.6
-                                            : 0,
+                                            ? Colors.blue.shade600
+                                            : Colors.grey.shade300,
+                                        width: 1.5,
                                       ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors
-                                              .black
-                                              .withValues(
-                                                  alpha:
-                                                      0.05),
-                                          blurRadius:
-                                              14,
-                                          offset:
-                                              const Offset(
-                                                  0,
-                                                  5),
-                                        ),
-                                      ],
                                     ),
-                                    child: Row(
-                                      children: [
-                                        if (_isSelectionMode) ...[
-                                          AnimatedContainer(
-                                            duration: const Duration(
-                                                milliseconds:
-                                                    180),
-                                            width:
-                                                24,
-                                            height:
-                                                24,
-                                            alignment:
-                                                Alignment
-                                                    .center,
-                                            decoration:
-                                                BoxDecoration(
-                                              color: isSelected
-                                                  ? Colors
-                                                      .blue
-                                                      .shade600
-                                                  : Colors
-                                                      .white,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                      9),
-                                              border:
-                                                  Border.all(
-                                                color: isSelected
-                                                    ? Colors
-                                                        .blue
-                                                        .shade600
-                                                    : Colors
-                                                        .grey
-                                                        .shade300,
-                                                width:
-                                                    1.5,
-                                              ),
-                                            ),
-                                            child: isSelected
-                                                ? const Icon(
-                                                    Icons
-                                                        .check_rounded,
-                                                    size:
-                                                        15,
-                                                    color:
-                                                        Colors.white,
-                                                  )
-                                                : const SizedBox
-                                                    .shrink(),
-                                          ),
-                                          const SizedBox(
-                                              width:
-                                                  12),
-                                        ],
-
-                                        Container(
-                                          width:
-                                              44,
-                                          height:
-                                              44,
-                                          alignment:
-                                              Alignment
-                                                  .center,
-                                          decoration:
-                                              BoxDecoration(
-                                            color: color
-                                                .withValues(
-                                                    alpha:
-                                                        0.12),
-                                            shape:
-                                                BoxShape
-                                                    .circle,
-                                          ),
-                                          child:
-                                              Icon(
-                                            isIncome
-                                                ? Icons
-                                                    .arrow_downward
-                                                : Icons
-                                                    .arrow_upward,
-                                            color:
-                                                color,
-                                          ),
-                                        ),
-
-                                        const SizedBox(
-                                            width:
-                                                14),
-
-                                        Expanded(
-                                          child:
-                                              Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment
-                                                    .start,
-                                            children: [
-                                              Text(
-                                                transaction
-                                                    .title,
-                                                style:
-                                                    const TextStyle(
-                                                  fontWeight:
-                                                      FontWeight.w600,
-                                                ),
-                                              ),
-                                              const SizedBox(
-                                                  height:
-                                                      4),
-                                              Text(
-                                                transaction
-                                                        .active
-                                                    ? '${transaction.frequency} • Next: ${DateFormat('dd MMM yyyy').format(transaction.nextDueDate)}'
-                                                    : '${transaction.frequency} • Paused',
-                                                style:
-                                                    TextStyle(
-                                                  fontSize:
-                                                      12,
-                                                  color:
-                                                      Colors.grey.shade600,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-
-                                        Text(
-                                          '${isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(0)}',
-                                          style:
-                                              TextStyle(
-                                            fontWeight:
-                                                FontWeight
-                                                    .bold,
-                                            color:
-                                                color,
-                                          ),
-                                        ),
-
-                                        const SizedBox(
-                                            width:
-                                                8),
-
-                                        const Icon(
-                                          Icons
-                                              .chevron_right,
-                                          color:
-                                              Colors
-                                                  .grey,
-                                        ),
-                                      ],
-                                    ),
+                                    child: isSelected
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 15,
+                                            color: Colors.white,
+                                          )
+                                        : const SizedBox.shrink(),
                                   ),
-                                );
-                              },
+                                  const SizedBox(width: 12),
+                                ],
+
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: color.withValues(alpha: 0.12),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    isIncome
+                                        ? Icons.arrow_downward
+                                        : Icons.arrow_upward,
+                                    color: color,
+                                  ),
+                                ),
+
+                                const SizedBox(width: 14),
+
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        transaction.title,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        transaction.active
+                                            ? '${transaction.frequency} • Next: ${DateFormat('dd MMM yyyy').format(transaction.nextDueDate)}'
+                                            : '${transaction.frequency} • Paused',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                                Text(
+                                  '${isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(0)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: color,
+                                  ),
+                                ),
+
+                                const SizedBox(width: 8),
+
+                                const Icon(
+                                  Icons.chevron_right,
+                                  color: Colors.grey,
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
+                  ),
+                ],
+              ),
+            ),
       bottomNavigationBar: SafeArea(
         child: Container(
-          padding: const EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            16,
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           decoration: BoxDecoration(
             color: Colors.white,
             boxShadow: [
               BoxShadow(
-                color: Colors.black
-                    .withValues(alpha: 0.08),
+                color: Colors.black.withValues(alpha: 0.08),
                 blurRadius: 18,
                 offset: const Offset(0, -6),
               ),
@@ -511,8 +353,7 @@ class _RecurringTransactionsScreenState
               Expanded(
                 child: _buildActionButton(
                   label: 'Add Expense',
-                  icon:
-                      Icons.shopping_bag_outlined,
+                  icon: Icons.shopping_bag_outlined,
                   color: Colors.red.shade600,
                   onTap: openAddExpense,
                 ),
@@ -535,12 +376,7 @@ class _RecurringTransactionsScreenState
 
   Widget _buildSelectionBar() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(
-        16,
-        12,
-        16,
-        0,
-      ),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.blue.shade50,
@@ -551,9 +387,7 @@ class _RecurringTransactionsScreenState
           Expanded(
             child: Text(
               '${_selectedTransactionIds.length} selected',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
           TextButton(
@@ -570,10 +404,7 @@ class _RecurringTransactionsScreenState
               backgroundColor: Colors.red.shade600,
               foregroundColor: Colors.white,
             ),
-            icon: const Icon(
-              Icons.delete_outline,
-              size: 18,
-            ),
+            icon: const Icon(Icons.delete_outline, size: 18),
             label: const Text('Delete'),
           ),
         ],
@@ -594,19 +425,12 @@ class _RecurringTransactionsScreenState
                 color: Colors.blue.shade50,
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.repeat,
-                size: 36,
-                color: Colors.blue.shade600,
-              ),
+              child: Icon(Icons.repeat, size: 36, color: Colors.blue.shade600),
             ),
             const SizedBox(height: 20),
             const Text(
               'No recurring transactions yet',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Text(
@@ -635,12 +459,8 @@ class _RecurringTransactionsScreenState
       style: FilledButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(
-          vertical: 16,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
       icon: Icon(icon, size: 20),
       label: Text(

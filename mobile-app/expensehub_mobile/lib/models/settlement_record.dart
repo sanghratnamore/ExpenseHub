@@ -21,9 +21,7 @@ class SettlementRecord {
     required this.message,
   });
 
-  factory SettlementRecord.fromJson(
-    Map<String, dynamic> json,
-  ) {
+  factory SettlementRecord.fromJson(Map<String, dynamic> json) {
     return SettlementRecord(
       id: JsonUtils.parseId(json['id']),
       groupId: JsonUtils.parseId(json['groupId']),
@@ -35,4 +33,14 @@ class SettlementRecord {
       message: JsonUtils.parseString(json['message']),
     );
   }
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'groupId': groupId,
+    'paidByName': paidByName,
+    'paidToName': paidToName,
+    'amount': amount,
+    'settlementDate': settlementDate,
+    'settledAt': settledAt,
+    'message': message,
+  };
 }

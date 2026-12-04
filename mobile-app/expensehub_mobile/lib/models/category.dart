@@ -16,4 +16,12 @@ class Category {
       type: json['type'] ?? json['categoryType'],
     );
   }
+
+  Map<String, dynamic> toJson() {
+  return {
+    'id': id,
+    'name': name,
+    'type': type,
+  };
+}
 }

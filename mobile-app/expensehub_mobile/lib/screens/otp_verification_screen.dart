@@ -51,7 +51,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   void startResendTimer() {
     setState(() {
-      resendSeconds = 180;
+      resendSeconds = 90;
     });
 
     Future.doWhile(() async {

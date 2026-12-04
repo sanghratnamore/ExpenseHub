@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/friend.dart';
 import '../models/friend_request.dart';
 import '../services/auth_service.dart';
+import '../services/cache_service.dart';
 import '../services/friend_service.dart';
 import 'account_information_screen.dart';
 import 'change_password_screen.dart';
@@ -10,7 +11,6 @@ import 'friends_screen.dart';
 import 'welcome_screen.dart';
 import '../utils/app_route.dart';
 import '../widgets/notification_bell_button.dart';
-
 
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
@@ -31,6 +31,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     with WidgetsBindingObserver {
   final AuthService _authService = AuthService();
   final FriendService _friendService = FriendService();
+  final CacheService _cacheService = CacheService();
 
   String? userName;
   String? userEmail;
@@ -64,28 +65,60 @@ class _ProfileScreenState extends State<ProfileScreen>
       setState(() => isLoading = true);
     }
 
+    // Always load local profile data first — works offline
+    final name = await _authService.getUserName();
+    final email = await _authService.getUserEmail();
+
+    if (!mounted) return;
+
+    setState(() {
+      userName = name;
+      userEmail = email;
+    });
+
+    // Try friends/requests — fall back to cached counts if offline
+    int friends = 0;
+    int requests = 0;
+
     try {
-      final name = await _authService.getUserName();
-      final email = await _authService.getUserEmail();
+      final List<Friend> friendList = await _friendService.getFriends();
+      final List<FriendRequest> requestList =
+          await _friendService.getIncomingRequests();
 
-      final List<Friend> friends = await _friendService.getFriends();
-      final List<FriendRequest> requests = await _friendService
-          .getIncomingRequests();
+      friends = friendList.length;
+      requests = requestList.length;
 
-      if (!mounted) return;
-
-      setState(() {
-        userName = name;
-        userEmail = email;
-        friendCount = friends.length;
-        requestCount = requests.length;
-        isLoading = false;
-      });
+      // Cache counts for offline use
+      await _cacheService.saveCache(
+        'friends_count_cache',
+        [friends],
+      );
+      await _cacheService.saveCache(
+        'friend_requests_count_cache',
+        [requests],
+      );
     } catch (_) {
-      if (!mounted) return;
+      // Offline — read cached counts
+      final cachedFriends =
+          await _cacheService.getCachedList('friends_count_cache');
+      final cachedRequests =
+          await _cacheService.getCachedList('friend_requests_count_cache');
 
-      setState(() => isLoading = false);
+      if (cachedFriends.isNotEmpty) {
+        friends = (cachedFriends.first as num).toInt();
+      }
+      if (cachedRequests.isNotEmpty) {
+        requests = (cachedRequests.first as num).toInt();
+      }
     }
+
+    if (!mounted) return;
+
+    setState(() {
+      friendCount = friends;
+      requestCount = requests;
+      isLoading = false;
+    });
   }
 
   Future<void> _openFriends() async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/category.dart';
 import '../services/auth_service.dart';
 import '../services/category_service.dart';
+import '../services/local_category_service.dart';
 
 class ManageCategoriesScreen extends StatefulWidget {
   final String categoryType;
@@ -9,12 +10,14 @@ class ManageCategoriesScreen extends StatefulWidget {
   const ManageCategoriesScreen({super.key, required this.categoryType});
 
   @override
-  State<ManageCategoriesScreen> createState() => _ManageCategoriesScreenState();
+  State<ManageCategoriesScreen> createState() =>
+      _ManageCategoriesScreenState();
 }
 
 class _ManageCategoriesScreenState extends State<ManageCategoriesScreen> {
   final categoryService = CategoryService();
   final authService = AuthService();
+  final localCategoryService = LocalCategoryService();
 
   late Future<List<Category>> categoriesFuture;
 
@@ -30,60 +33,46 @@ class _ManageCategoriesScreenState extends State<ManageCategoriesScreen> {
   void initState() {
     super.initState();
 
-    categoriesFuture = categoryService.getCategories();
+    categoriesFuture = _loadCategories();
+  }
+
+  // Read from local DB — works offline
+  Future<List<Category>> _loadCategories() async {
+    final rows = await localCategoryService.getActiveCategoriesByType(
+      categoryType,
+    );
+
+    return rows.map((row) => Category(
+      id: row['id'] as String,
+      name: row['name'] as String,
+      type: row['type'] as String?,
+    )).toList();
   }
 
   Future<void> refreshCategories() async {
     setState(() {
-      categoriesFuture = categoryService.getCategories();
+      categoriesFuture = _loadCategories();
     });
   }
 
   Future<void> deleteCategory(Category category) async {
-    try {
-      await categoryService.deleteCategory(categoryId: category.id);
+    // Delete locally first — works offline
+    await localCategoryService.markPendingDelete(category.id);
 
-      if (!mounted) return;
+    if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: mainColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          content: Text('${category.name} deleted'),
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: mainColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
         ),
-      );
+        content: Text('${category.name} deleted'),
+      ),
+    );
 
-      refreshCategories();
-    } catch (error) {
-      if (!mounted) return;
-
-      final rawMessage = error.toString();
-
-      String message;
-
-      if (rawMessage.contains('used by one or more transactions')) {
-        message =
-            'This category is used by transactions and cannot be deleted.';
-      } else if (rawMessage.contains('Session expired')) {
-        message = 'Your session expired. Please log in again.';
-      } else {
-        message = 'Could not delete this category. Please try again.';
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.red.shade600,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          content: Text(message),
-        ),
-      );
-    }
+    refreshCategories();
   }
 
   Future<void> openAddCategorySheet() async {
@@ -146,36 +135,17 @@ class _ManageCategoriesScreenState extends State<ManageCategoriesScreen> {
                       return;
                     }
 
-                    final token = await authService.getToken();
-                    final userId = await authService.getUserId();
+                    // Add locally first — works offline
+                    await localCategoryService.addCategory(
+                      userId: '',
+                      name: name,
+                      type: categoryType,
+                    );
 
                     if (!context.mounted) return;
 
-                    if (token == null || userId == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please log in again')),
-                      );
-                      return;
-                    }
-
-                    try {
-                      await categoryService.createCategory(
-                        name: name,
-                        type: categoryType,
-                        userId: userId,
-                      );
-
-                      if (!context.mounted) return;
-
-                      Navigator.pop(context);
-                      refreshCategories();
-                    } catch (error) {
-                      if (!context.mounted) return;
-
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text(error.toString())));
-                    }
+                    Navigator.pop(context);
+                    refreshCategories();
                   },
                   style: FilledButton.styleFrom(
                     backgroundColor: mainColor,
@@ -274,13 +244,7 @@ class _ManageCategoriesScreenState extends State<ManageCategoriesScreen> {
             return Center(child: Text('Error: ${snapshot.error}'));
           }
 
-          final allCategories = snapshot.data ?? [];
-
-          final categories = allCategories.where((category) {
-            final type = category.type?.toUpperCase() ?? 'EXPENSE';
-
-            return type == categoryType;
-          }).toList();
+          final categories = snapshot.data ?? [];
 
           if (categories.isEmpty) {
             return Center(

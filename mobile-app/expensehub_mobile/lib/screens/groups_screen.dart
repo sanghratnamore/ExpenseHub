@@ -7,6 +7,9 @@ import 'group_details_screen.dart';
 import 'group_create_screen.dart';
 import 'group_join_screen.dart';
 import '../widgets/notification_bell_button.dart';
+import '../services/cache_service.dart';
+import '../services/sync_service.dart';
+import '../widgets/offline_banner.dart';
 
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
@@ -27,6 +30,8 @@ class GroupsScreen extends StatefulWidget {
 
 class _GroupsScreenState extends State<GroupsScreen> {
   final GroupService _groupService = GroupService();
+  final CacheService _cacheService = CacheService();
+  final SyncService _syncService = SyncService();
 
   late Future<List<Group>> _groupsFuture;
 
@@ -39,7 +44,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
   @override
   void initState() {
     super.initState();
-    _groupsFuture = _groupService.getGroups();
+    _groupsFuture = _loadGroups();
   }
 
   @override
@@ -51,7 +56,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
 
   void _reloadGroups() {
     setState(() {
-      _groupsFuture = _groupService.getGroups();
+      _groupsFuture = _loadGroups();
     });
   }
 
@@ -67,6 +72,21 @@ class _GroupsScreenState extends State<GroupsScreen> {
         _searchFocusNode.requestFocus();
       }
     });
+  }
+
+  Future<List<Group>> _loadGroups() async {
+    try {
+      final groups = await _groupService.getGroups();
+
+      // Cache for offline use
+      final jsonList = groups.map((g) => g.toJson()).toList();
+      await _cacheService.saveCache(SyncService.groupsCacheKey, jsonList);
+
+      return groups;
+    } catch (error) {
+      // Offline — read from cache
+      return await _syncService.getCachedGroups();
+    }
   }
 
   Future<void> _openCreateGroupScreen() async {
@@ -140,97 +160,104 @@ class _GroupsScreenState extends State<GroupsScreen> {
         ),
         actions: const [NotificationBellButton(), SizedBox(width: 20)],
       ),
-      body: FutureBuilder<List<Group>>(
-        future: _groupsFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: kPrimary),
-            );
-          }
+      body: Column(
+        children: [
+          const OfflineBanner(),
+          Expanded(
+            child: FutureBuilder<List<Group>>(
+              future: _groupsFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: kPrimary),
+                  );
+                }
 
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  snapshot.error.toString(),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: kMuted),
-                ),
-              ),
-            );
-          }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        snapshot.error.toString(),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: kMuted),
+                      ),
+                    ),
+                  );
+                }
 
-          final allGroups = snapshot.data ?? [];
+                final allGroups = snapshot.data ?? [];
 
-          if (allGroups.isEmpty) {
-            return _EmptyGroups(
-              onCreate: _openCreateGroupScreen,
-              onJoin: _openJoinGroupScreen,
-            );
-          }
+                if (allGroups.isEmpty) {
+                  return _EmptyGroups(
+                    onCreate: _openCreateGroupScreen,
+                    onJoin: _openJoinGroupScreen,
+                  );
+                }
 
-          final groups = _filterGroups(allGroups);
+                final groups = _filterGroups(allGroups);
 
-          return RefreshIndicator(
-            color: kPrimary,
-            onRefresh: () async {
-              _reloadGroups();
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              children: [
-                const _GroupsHero(),
-                const SizedBox(height: 30),
-
-                _GroupsToolbar(
-                  isSearching: _isSearching,
-                  searchController: _searchController,
-                  searchFocusNode: _searchFocusNode,
-                  searchQuery: _searchQuery,
-                  groupCount: groups.length,
-                  onSearchToggle: _toggleSearch,
-                  onSearchChanged: (value) {
-                    setState(() {
-                      _searchQuery = value;
-                    });
+                return RefreshIndicator(
+                  color: kPrimary,
+                  onRefresh: () async {
+                    _reloadGroups();
                   },
-                  onJoin: _openJoinGroupScreen,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                    children: [
+                      const _GroupsHero(),
+                      const SizedBox(height: 30),
 
-                  onCreate: _openCreateGroupScreen,
-                ),
+                      _GroupsToolbar(
+                        isSearching: _isSearching,
+                        searchController: _searchController,
+                        searchFocusNode: _searchFocusNode,
+                        searchQuery: _searchQuery,
+                        groupCount: groups.length,
+                        onSearchToggle: _toggleSearch,
+                        onSearchChanged: (value) {
+                          setState(() {
+                            _searchQuery = value;
+                          });
+                        },
+                        onJoin: _openJoinGroupScreen,
 
-                const SizedBox(height: 18),
+                        onCreate: _openCreateGroupScreen,
+                      ),
 
-                if (groups.isEmpty)
-                  const _NoSearchResults()
-                else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 14,
-                          crossAxisSpacing: 14,
-                          childAspectRatio: 0.92,
+                      const SizedBox(height: 18),
+
+                      if (groups.isEmpty)
+                        const _NoSearchResults()
+                      else
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 14,
+                                crossAxisSpacing: 14,
+                                childAspectRatio: 0.92,
+                              ),
+                          itemCount: groups.length,
+                          itemBuilder: (context, index) {
+                            final group = groups[index];
+
+                            return _CubicGroupChip(
+                              group: group,
+                              onTap: () => _openGroupDetails(group),
+                            );
+                          },
                         ),
-                    itemCount: groups.length,
-                    itemBuilder: (context, index) {
-                      final group = groups[index];
-
-                      return _CubicGroupChip(
-                        group: group,
-                        onTap: () => _openGroupDetails(group),
-                      );
-                    },
+                    ],
                   ),
-              ],
+                );
+              },
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
   }

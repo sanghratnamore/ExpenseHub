@@ -17,19 +17,22 @@ class GroupBalance {
     required this.status,
   });
 
-  factory GroupBalance.fromJson(
-    Map<String, dynamic> json,
-  ) {
+  factory GroupBalance.fromJson(Map<String, dynamic> json) {
     return GroupBalance(
       userId: JsonUtils.parseId(json['userId']),
       userName: JsonUtils.parseString(json['userName']),
       totalPaid: JsonUtils.parseDouble(json['totalPaid']),
       totalShare: JsonUtils.parseDouble(json['totalShare']),
       balance: JsonUtils.parseDouble(json['balance']),
-      status: JsonUtils.parseString(
-        json['status'],
-        fallback: 'SETTLED',
-      ),
+      status: JsonUtils.parseString(json['status'], fallback: 'SETTLED'),
     );
   }
+  Map<String, dynamic> toJson() => {
+    'userId': userId,
+    'userName': userName,
+    'totalPaid': totalPaid,
+    'totalShare': totalShare,
+    'balance': balance,
+    'status': status,
+  };
 }

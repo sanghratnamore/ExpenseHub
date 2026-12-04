@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../models/expense.dart';
 import '../services/expense_service.dart';
 import 'add_expense_screen.dart';
 import 'add_income_screen.dart';
+import '../services/local_transaction_service.dart';
+import '../services/auth_service.dart';
+
+final LocalTransactionService localTransactionService =
+    LocalTransactionService();
 
 Future<void> showTransactionDetailsSheet({
   required BuildContext context,
@@ -11,6 +17,7 @@ Future<void> showTransactionDetailsSheet({
   required VoidCallback onChanged,
 }) async {
   final expenseService = ExpenseService();
+  final authService = AuthService();
 
   final isIncome = expense.type.toUpperCase() == 'INCOME';
 
@@ -199,7 +206,7 @@ Future<void> showTransactionDetailsSheet({
                       ),
 
                     const SizedBox(height: 12),
-                    
+
                     const SizedBox(height: 24),
                     Row(
                       children: [
@@ -300,21 +307,15 @@ Future<void> deleteTransaction({
 
   if (confirmed != true) return;
 
-  try {
-    await expenseService.deleteExpense(expense.id);
+  // Delete locally first — works offline
+  await localTransactionService.markPendingDelete(expense.id);
 
-    if (!context.mounted) return;
+  if (!context.mounted) return;
 
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
+  ScaffoldMessenger.of(context)
+      .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
 
-    onChanged();
-  } catch (error) {
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Delete failed: $error')));
-  }
+  onChanged();
 }
 
 String getFrequencyText(String? frequency) {

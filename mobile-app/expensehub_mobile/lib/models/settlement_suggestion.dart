@@ -25,9 +25,7 @@ class SettlementSuggestion {
     required this.message,
   });
 
-  factory SettlementSuggestion.fromJson(
-    Map<String, dynamic> json,
-  ) {
+  factory SettlementSuggestion.fromJson(Map<String, dynamic> json) {
     return SettlementSuggestion(
       id: JsonUtils.parseOptionalId(json['id']),
       groupId: JsonUtils.parseId(json['groupId']),
@@ -36,11 +34,22 @@ class SettlementSuggestion {
       paidToId: JsonUtils.parseOptionalId(json['paidToId']),
       paidToName: JsonUtils.parseString(json['paidToName']),
       amount: JsonUtils.parseDouble(json['amount']),
-      settlementDate: JsonUtils.parseOptionalString(
-        json['settlementDate'],
-      ),
+      settlementDate: JsonUtils.parseOptionalString(json['settlementDate']),
       settledAt: JsonUtils.parseOptionalString(json['settledAt']),
       message: JsonUtils.parseString(json['message']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'groupId': groupId,
+    'paidById': paidById,
+    'paidByName': paidByName,
+    'paidToId': paidToId,
+    'paidToName': paidToName,
+    'amount': amount,
+    'settlementDate': settlementDate,
+    'settledAt': settledAt,
+    'message': message,
+  };
 }

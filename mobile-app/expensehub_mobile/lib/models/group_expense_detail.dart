@@ -13,15 +13,22 @@ class GroupExpenseSplit {
     this.userName,
   });
 
-  factory GroupExpenseSplit.fromJson(
-    Map<String, dynamic> json,
-  ) {
+  factory GroupExpenseSplit.fromJson(Map<String, dynamic> json) {
     return GroupExpenseSplit(
       id: JsonUtils.parseId(json['id']),
       userId: JsonUtils.parseId(json['userId']),
       userName: JsonUtils.parseOptionalString(json['userName']),
       shareAmount: JsonUtils.parseDouble(json['shareAmount']),
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'userId': userId,
+      'userName': userName,
+      'shareAmount': shareAmount,
+    };
   }
 }
 
@@ -55,9 +62,7 @@ class GroupExpenseDetail {
     this.version = 1,
   });
 
-  factory GroupExpenseDetail.fromJson(
-    Map<String, dynamic> json,
-  ) {
+  factory GroupExpenseDetail.fromJson(Map<String, dynamic> json) {
     return GroupExpenseDetail(
       id: JsonUtils.parseId(json['id']),
       description: JsonUtils.parseString(json['description']),
@@ -74,14 +79,28 @@ class GroupExpenseDetail {
             ),
           )
           .toList(),
-
-      updatedByName: JsonUtils.parseOptionalString(
-        json['updatedByName'],
-      ),
+      updatedByName: JsonUtils.parseOptionalString(json['updatedByName']),
       updatedAt: json['updatedAt'] != null
           ? DateTime.parse(json['updatedAt'])
           : null,
       version: json['version'] ?? 1,
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'description': description,
+      'amount': amount,
+      'expenseDate': expenseDate,
+      'paidById': paidById,
+      'paidByName': paidByName,
+      'categoryId': categoryId,
+      'categoryName': categoryName,
+      'splits': splits.map((split) => split.toJson()).toList(),
+      'updatedByName': updatedByName,
+      'updatedAt': updatedAt?.toIso8601String(),
+      'version': version,
+    };
   }
 }

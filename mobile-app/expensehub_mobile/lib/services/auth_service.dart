@@ -148,26 +148,24 @@ class AuthService {
   }
 
   Future<void> setMonthlyBudget(double budget) async {
-    final token = await getToken();
-
-    if (token == null) {
-      throw Exception('Not logged in');
-    }
-
-    final response = await http.put(
-      Uri.parse('$baseUrl/budget'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({'budget': budget}),
-    );
-
-    if (response.statusCode >= 400) {
-      throw Exception('Failed to update monthly budget');
-    }
-
+    // Save locally FIRST — works offline
     await _storage.write(key: 'monthly_budget', value: budget.toString());
+
+    try {
+      final token = await getToken();
+      if (token == null) return;
+
+      await http.put(
+        Uri.parse('$baseUrl/budget'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'budget': budget}),
+      );
+    } catch (_) {
+      // Offline — local value already saved, syncs when online
+    }
   }
 
   Future<void> saveUserName(String name) async {

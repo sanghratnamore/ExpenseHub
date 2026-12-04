@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'firebase_options.dart';
 import 'screens/auth_gate.dart';
 import 'screens/login_screen.dart';
+import 'services/local_database_service.dart';
 import 'services/notification_service.dart';
+import 'services/offline_action_service.dart';
+import 'services/sync_service.dart';
 import 'utils/app_navigator.dart';
 
 Future<void> main() async {
@@ -14,17 +17,39 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  runApp(const ExpenseHubApp());
+  // Initialize local database for offline-first personal expenses
+  final localDb = LocalDatabaseService.instance;
+  final database = await localDb.database;
+  debugPrint('Local database ready: ${database.path}');
 
-  // Initialize notifications after the UI starts.
+  // Initialize notifications before UI starts
   final notificationService = NotificationService();
   await notificationService.initialize();
 
-  final token = await notificationService.getToken();
-  print('FCM TOKEN: $token');
+  try {
+    final token = await notificationService.getToken();
+    debugPrint('FCM TOKEN: $token');
+  } catch (e) {
+    debugPrint('Notification token registration failed: $e');
+  }
 
-  // Do not save the token here.
-  // Save it after the user logs in, using their real user ID.
+  // Start listening for connectivity changes to auto-sync pending items
+  final syncService = SyncService();
+  syncService.startListening();
+
+  // Sync pending offline actions and cached data when app starts
+  try {
+    await syncService.syncPendingTransactions();
+    await syncService.syncGroups();
+
+    // Upload queued group actions:
+    // add group expense, delete group expense, record settlement
+    await OfflineActionService().processQueue();
+  } catch (e) {
+    debugPrint('Startup sync failed: $e');
+  }
+
+  runApp(const ExpenseHubApp());
 }
 
 class ExpenseHubApp extends StatelessWidget {

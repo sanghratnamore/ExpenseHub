@@ -11,6 +11,8 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 
 @Component
@@ -20,47 +22,66 @@ public class FirebaseConfig {
 
     private final ResourceLoader resourceLoader;
 
-    @Value("${firebase.service-account-path}")
+    @Value("${firebase.service-account-path:}")
     private String serviceAccountPath;
 
     @PostConstruct
     public void initializeFirebase() {
-
         try {
             if (!FirebaseApp.getApps().isEmpty()) {
                 log.info("Firebase Admin SDK already initialized");
                 return;
             }
 
+            if (serviceAccountPath == null || serviceAccountPath.isBlank()) {
+                log.warn("firebase.service-account-path is empty. Push notifications disabled.");
+                return;
+            }
+
+            String path = serviceAccountPath.trim();
+
+            if (path.startsWith("file:")) {
+                path = path.substring(5);
+            }
+
+            File file = new File(path);
+
+            if (file.exists() && file.isFile()) {
+                try (InputStream serviceAccount = new FileInputStream(file)) {
+                    initialize(serviceAccount);
+                }
+                return;
+            }
+
             Resource resource = resourceLoader.getResource(serviceAccountPath);
 
-            if (!resource.exists()) {
-                throw new IllegalStateException(
-                        "Firebase service account file not found at: "
-                                + serviceAccountPath
-                );
+            if (resource.exists()) {
+                try (InputStream serviceAccount = resource.getInputStream()) {
+                    initialize(serviceAccount);
+                }
+                return;
             }
 
-            try (InputStream serviceAccount = resource.getInputStream()) {
-
-                FirebaseOptions options = FirebaseOptions.builder()
-                        .setCredentials(
-                                GoogleCredentials.fromStream(serviceAccount)
-                        )
-                        .build();
-
-                FirebaseApp.initializeApp(options);
-
-                log.info("Firebase Admin SDK initialized successfully");
-            }
+            log.warn(
+                    "Firebase service account not found at: {}. Push notifications disabled.",
+                    file.getAbsolutePath()
+            );
 
         } catch (Exception e) {
-            throw new IllegalStateException(
-                    "Failed to initialize Firebase Admin SDK. "
-                            + "Check firebase.service-account-path: "
-                            + serviceAccountPath,
-                    e
+            log.warn(
+                    "Firebase initialization failed: {}. Push notifications disabled.",
+                    e.getMessage()
             );
         }
+    }
+
+    private void initialize(InputStream serviceAccount) throws Exception {
+        FirebaseOptions options = FirebaseOptions.builder()
+                .setCredentials(GoogleCredentials.fromStream(serviceAccount))
+                .build();
+
+        FirebaseApp.initializeApp(options);
+
+        log.info("Firebase Admin SDK initialized for project: {}", options.getProjectId());
     }
 }

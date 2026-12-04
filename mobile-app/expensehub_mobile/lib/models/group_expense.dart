@@ -34,41 +34,43 @@ class GroupExpense {
     this.deletedAt,
   });
 
-  factory GroupExpense.fromJson(
-    Map<String, dynamic> json,
-  ) {
+  factory GroupExpense.fromJson(Map<String, dynamic> json) {
     return GroupExpense(
       id: JsonUtils.parseId(json['id']),
-      description: JsonUtils.parseString(
-        json['description'],
-      ),
+      description: JsonUtils.parseString(json['description']),
       amount: JsonUtils.parseDouble(json['amount']),
-      expenseDate: JsonUtils.parseString(
-        json['expenseDate'],
-      ),
+      expenseDate: JsonUtils.parseString(json['expenseDate']),
       paidById: JsonUtils.parseId(json['paidById']),
-      paidByName: JsonUtils.parseString(
-        json['paidByName'],
-      ),
-      createdAt: parseCreatedAtValue(
-        json['createdAt'] ?? json['created_at'],
-      ),
-      updatedByName: JsonUtils.parseOptionalString(
-        json['updatedByName'],
-      ),
+      paidByName: JsonUtils.parseString(json['paidByName']),
+      createdAt: parseCreatedAtValue(json['createdAt'] ?? json['created_at']),
+      updatedByName: JsonUtils.parseOptionalString(json['updatedByName']),
       updatedAt: json['updatedAt'] != null
           ? DateTime.parse(json['updatedAt'])
           : null,
       version: json['version'] ?? 1,
       isDeleted: json['isDeleted'] ?? false,
-      deletedByName: JsonUtils.parseOptionalString(
-        json['deletedByName'],
-      ),
+      deletedByName: JsonUtils.parseOptionalString(json['deletedByName']),
       deletedAt: json['deletedAt'] != null
           ? DateTime.parse(json['deletedAt'])
           : null,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'description': description,
+    'amount': amount,
+    'expenseDate': expenseDate,
+    'paidById': paidById,
+    'paidByName': paidByName,
+    'createdAt': createdAt,
+    'updatedByName': updatedByName,
+    'updatedAt': updatedAt?.toIso8601String(),
+    'version': version,
+    'isDeleted': isDeleted,
+    'deletedByName': deletedByName,
+    'deletedAt': deletedAt?.toIso8601String(),
+  };
 
   static String? parseCreatedAtValue(dynamic value) {
     if (value == null) return null;
@@ -76,25 +78,17 @@ class GroupExpense {
     if (value is List && value.isNotEmpty) {
       if (value.length >= 3) {
         final year = value[0];
-        final month =
-            value[1].toString().padLeft(2, '0');
-        final day =
-            value[2].toString().padLeft(2, '0');
+        final month = value[1].toString().padLeft(2, '0');
+        final day = value[2].toString().padLeft(2, '0');
 
         String hour = '00';
         String minute = '00';
         String second = '00';
 
         if (value.length >= 6) {
-          hour = value[3]
-              .toString()
-              .padLeft(2, '0');
-          minute = value[4]
-              .toString()
-              .padLeft(2, '0');
-          second = value[5]
-              .toString()
-              .padLeft(2, '0');
+          hour = value[3].toString().padLeft(2, '0');
+          minute = value[4].toString().padLeft(2, '0');
+          second = value[5].toString().padLeft(2, '0');
         }
 
         return '$year-$month-$day'

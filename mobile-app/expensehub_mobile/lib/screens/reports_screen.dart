@@ -1,8 +1,10 @@
-
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+
 import '../models/expense.dart';
 import '../services/expense_service.dart';
+import '../services/auth_service.dart';
+import '../services/local_transaction_service.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -13,6 +15,9 @@ class ReportsScreen extends StatefulWidget {
 
 class _ReportsScreenState extends State<ReportsScreen> {
   final ExpenseService expenseService = ExpenseService();
+  final AuthService authService = AuthService();
+  final LocalTransactionService localTransactionService =
+      LocalTransactionService();
 
   List<Expense> expenses = [];
   bool isLoading = true;
@@ -30,26 +35,26 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Future<void> loadExpenses() async {
     setState(() {
       isLoading = true;
-      errorMessage = null;
     });
 
-    try {
-      final result = await expenseService.getExpenses();
-
+    final userId = await authService.getUserId();
+    if (userId == null) {
       if (!mounted) return;
-
       setState(() {
-        expenses = result;
         isLoading = false;
       });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        errorMessage = error.toString();
-        isLoading = false;
-      });
+      return;
     }
+
+    final result = await localTransactionService.getExpensesWithCategories(
+      userId,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      expenses = result;
+      isLoading = false;
+    });
   }
 
   List<Expense> expensesForMonth(int month, int year) {
@@ -189,22 +194,31 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final savingsRate = income > 0 ? (savings / income) * 100 : 0.0;
 
     final previousDate = DateTime(selectedYear, selectedMonth - 1);
-    final previousExpense =
-        totalForMonth(previousDate.month, previousDate.year, 'EXPENSE');
-    final previousIncome =
-        totalForMonth(previousDate.month, previousDate.year, 'INCOME');
+    final previousExpense = totalForMonth(
+      previousDate.month,
+      previousDate.year,
+      'EXPENSE',
+    );
+    final previousIncome = totalForMonth(
+      previousDate.month,
+      previousDate.year,
+      'INCOME',
+    );
 
     final previousSavings = previousIncome - previousExpense;
-    final previousRate =
-        previousIncome > 0 ? (previousSavings / previousIncome) * 100 : 0.0;
+    final previousRate = previousIncome > 0
+        ? (previousSavings / previousIncome) * 100
+        : 0.0;
 
     final expenseChange = previousExpense > 0
         ? ((expense - previousExpense) / previousExpense) * 100
         : 0.0;
 
     final currentCategories = categoryTotals(selectedMonth, selectedYear);
-    final previousCategories =
-        categoryTotals(previousDate.month, previousDate.year);
+    final previousCategories = categoryTotals(
+      previousDate.month,
+      previousDate.year,
+    );
 
     final changes = <MapEntry<String, double>>[];
 
@@ -226,48 +240,47 @@ class _ReportsScreenState extends State<ReportsScreen> {
           'Financial Report',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
-       actions: const [],
+        actions: const [],
       ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : errorMessage != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(errorMessage!),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(errorMessage!),
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: loadExpenses,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                children: [
+                  _monthSelector(),
+                  const SizedBox(height: 18),
+                  _reportHeader(
+                    income: income,
+                    expense: expense,
+                    savings: savings,
+                    savingsRate: savingsRate,
+                    expenseChange: expenseChange,
                   ),
-                )
-              : RefreshIndicator(
-                  onRefresh: loadExpenses,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                    children: [
-                      _monthSelector(),
-                      const SizedBox(height: 18),
-                      _reportHeader(
-                        income: income,
-                        expense: expense,
-                        savings: savings,
-                        savingsRate: savingsRate,
-                        expenseChange: expenseChange,
-                      ),
-                      const SizedBox(height: 18),
-                      _insightCards(
-                        savingsRate: savingsRate,
-                        previousRate: previousRate,
-                        expenseChange: expenseChange,
-                        topCategory:
-                            currentCategories.keys.isNotEmpty
-                                ? currentCategories.keys.first
-                                : null,
-                      ),
-                      const SizedBox(height: 22),
-                      _trendCard(),
-                      const SizedBox(height: 22),
-                      _changesCard(topChanges),
-                    ],
+                  const SizedBox(height: 18),
+                  _insightCards(
+                    savingsRate: savingsRate,
+                    previousRate: previousRate,
+                    expenseChange: expenseChange,
+                    topCategory: currentCategories.keys.isNotEmpty
+                        ? currentCategories.keys.first
+                        : null,
                   ),
-                ),
+                  const SizedBox(height: 22),
+                  _trendCard(),
+                  const SizedBox(height: 22),
+                  _changesCard(topChanges),
+                ],
+              ),
+            ),
     );
   }
 
@@ -287,33 +300,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ),
       child: Row(
         children: [
-          _iconButton(
-            icon: Icons.chevron_left,
-            onTap: () => changeMonth(-1),
-          ),
+          _iconButton(icon: Icons.chevron_left, onTap: () => changeMonth(-1)),
           Expanded(
             child: Text(
               '${monthName(selectedMonth)} $selectedYear',
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
             ),
           ),
-          _iconButton(
-            icon: Icons.chevron_right,
-            onTap: () => changeMonth(1),
-          ),
+          _iconButton(icon: Icons.chevron_right, onTap: () => changeMonth(1)),
         ],
       ),
     );
   }
 
-  Widget _iconButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
+  Widget _iconButton({required IconData icon, required VoidCallback onTap}) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -435,10 +436,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Widget _headerStat({
-    required String label,
-    required String value,
-  }) {
+  Widget _headerStat({required String label, required String value}) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -506,10 +504,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
               const Text(
                 'saved',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 11),
               ),
             ],
           ),
@@ -556,8 +551,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         MapEntry(
           Icons.savings,
           'Your savings rate improved from '
-              '${previousRate.toStringAsFixed(1)}% to '
-              '${savingsRate.toStringAsFixed(1)}%.',
+          '${previousRate.toStringAsFixed(1)}% to '
+          '${savingsRate.toStringAsFixed(1)}%.',
         ),
       );
     } else if (savingsRate < previousRate) {
@@ -565,8 +560,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         MapEntry(
           Icons.warning_amber_rounded,
           'Your savings rate fell from '
-              '${previousRate.toStringAsFixed(1)}% to '
-              '${savingsRate.toStringAsFixed(1)}%.',
+          '${previousRate.toStringAsFixed(1)}% to '
+          '${savingsRate.toStringAsFixed(1)}%.',
         ),
       );
     }
@@ -614,10 +609,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               Expanded(
                 child: Text(
                   insight.value,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.35,
-                  ),
+                  style: const TextStyle(fontSize: 13, height: 1.35),
                 ),
               ),
             ],
@@ -639,15 +631,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
         children: [
           Row(
             children: [
-              _legendDot(
-                color: const Color(0xFF10B981),
-                label: 'Income',
-              ),
+              _legendDot(color: const Color(0xFF10B981), label: 'Income'),
               const SizedBox(width: 18),
-              _legendDot(
-                color: const Color(0xFFEF4444),
-                label: 'Expenses',
-              ),
+              _legendDot(color: const Color(0xFFEF4444), label: 'Expenses'),
             ],
           ),
           const SizedBox(height: 18),
@@ -658,10 +644,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  getDrawingHorizontalLine: (value) => FlLine(
-                    color: Colors.grey.shade200,
-                    strokeWidth: 1,
-                  ),
+                  getDrawingHorizontalLine: (value) =>
+                      FlLine(color: Colors.grey.shade200, strokeWidth: 1),
                 ),
                 titlesData: FlTitlesData(
                   leftTitles: const AxisTitles(
@@ -777,19 +761,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Widget _legendDot({
-    required Color color,
-    required String label,
-  }) {
+  Widget _legendDot({required Color color, required String label}) {
     return Row(
       children: [
         Container(
           width: 10,
           height: 10,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 7),
         Text(
@@ -841,9 +819,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Icon(
-                          increased
-                              ? Icons.arrow_upward
-                              : Icons.arrow_downward,
+                          increased ? Icons.arrow_upward : Icons.arrow_downward,
                           color: color,
                           size: 18,
                         ),
@@ -911,18 +887,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 4),
           Text(
             subtitle,
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey.shade600,
-            ),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 20),
           child,

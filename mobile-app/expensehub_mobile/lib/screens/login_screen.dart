@@ -6,6 +6,7 @@ import '../services/auth_service.dart';
 import 'register_screen.dart';
 import 'forgot_password_screen.dart';
 import '../utils/app_route.dart';
+import '../services/sync_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -61,6 +62,15 @@ class _LoginScreenState extends State<LoginScreen> {
           isError: true,
         );
         return;
+      }
+
+      // Initial sync: pull all personal data from server into local DB
+      try {
+        final syncService = SyncService();
+        await syncService.initialSync();
+      } catch (e) {
+        // Don't block login if sync fails
+        debugPrint('Initial sync failed: $e');
       }
 
       Navigator.pushAndRemoveUntil(

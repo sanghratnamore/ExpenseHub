@@ -14,6 +14,11 @@ import '../services/expense_service.dart';
 import '../services/recurring_transaction_service.dart';
 import '../utils/error_messages.dart';
 import 'manage_categories_screen.dart';
+import '../services/local_category_service.dart';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+
+import '../services/local_transaction_service.dart';
 
 class AddTransactionScreen extends StatefulWidget {
   final Expense? expense;
@@ -37,6 +42,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   final authService = AuthService();
   final categoryService = CategoryService();
   final expenseService = ExpenseService();
+  final localTransactionService = LocalTransactionService();
+  final localCategoryService = LocalCategoryService();
   final recurringService = RecurringTransactionService();
 
   late final TextEditingController amountController;
@@ -77,7 +84,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     );
     isRecurring = widget.autoRecurring;
 
-    categoriesFuture = categoryService.getCategories();
+    categoriesFuture = loadCategoriesWithCache();
     loadExpensesForUsage();
 
     selectedType = widget.transactionType.toUpperCase();
@@ -86,6 +93,35 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       selectedType = existingExpense!.type.toUpperCase();
       selectedDate = DateTime.parse(existingExpense!.date);
       selectedCategoryId = existingExpense!.categoryId;
+    }
+  }
+
+  Future<List<Category>> loadCategoriesWithCache() async {
+    try {
+      // Try server first
+      final serverCategories = await categoryService.getCategories();
+
+      // Cache to local DB
+      await localCategoryService.cacheCategories(
+        serverCategories
+            .map((c) => {'id': c.id, 'name': c.name, 'type': c.type})
+            .toList(),
+      );
+
+      return serverCategories;
+    } catch (error) {
+      // Server failed — load from local DB
+      final rows = await localCategoryService.getCategoriesByType(selectedType);
+
+      return rows
+          .map(
+            (row) => Category(
+              id: row['id'] as String,
+              name: row['name'] as String,
+              type: row['type'] as String,
+            ),
+          )
+          .toList();
     }
   }
 
@@ -561,7 +597,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     if (result == null) return;
 
     setState(() {
-      categoriesFuture = categoryService.getCategories();
+      categoriesFuture = loadCategoriesWithCache();
       selectedCategoryId = result.id;
     });
   }
@@ -578,7 +614,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
     if (!isEditMode && isRecurring) {
       final confirmed = await confirmRecurringSave();
-
       if (!confirmed) return;
     }
 
@@ -593,45 +628,88 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       return;
     }
 
-    setState(() {
-      isLoading = true;
-    });
+    setState(() => isLoading = true);
+
+    bool savedOffline = false;
 
     try {
       if (isEditMode) {
-        await expenseService.updateExpense(
+        // 1. Update locally first — works offline
+        await localTransactionService.updateTransactionLocally(
           id: existingExpense!.id,
-          userId: userId,
-          type: selectedType,
           amount: double.parse(amountController.text.trim()),
+          categoryId: selectedCategoryId!,
           description: descriptionController.text.trim(),
           date: selectedDate.toIso8601String().substring(0, 10),
-          categoryId: selectedCategoryId!,
+          type: selectedType,
         );
+
+        // 2. Try server (only if online)
+        try {
+          await expenseService.updateExpense(
+            id: existingExpense!.id,
+            userId: userId,
+            type: selectedType,
+            amount: double.parse(amountController.text.trim()),
+            description: descriptionController.text.trim(),
+            date: selectedDate.toIso8601String().substring(0, 10),
+            categoryId: selectedCategoryId!,
+          );
+
+          // Mark as synced if server update succeeded
+          await localTransactionService.markSynced(existingExpense!.id);
+        } catch (_) {
+          // Offline — will sync when internet returns
+        }
       } else {
-        final response = await http.post(
-          Uri.parse('http://10.0.2.2:8080/api/transactions'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'userId': userId,
-            'type': selectedType,
-            'amount': double.parse(amountController.text.trim()),
-            'description': descriptionController.text.trim(),
-            'date': selectedDate.toIso8601String().substring(0, 10),
-            'categoryId': selectedCategoryId,
-          }),
+        // 1. Save locally first (always)
+        final localId = await localTransactionService.addTransaction(
+          userId: userId,
+          amount: double.parse(amountController.text.trim()),
+          categoryId: selectedCategoryId!,
+          note: descriptionController.text.trim(),
+          date: selectedDate.toIso8601String().substring(0, 10),
+          type: selectedType,
         );
 
-        if (response.statusCode != 200 && response.statusCode != 201) {
-          debugPrint('Transaction save failed: ${response.statusCode}');
-          debugPrint('Response body: ${response.body}');
+        // 2. Check internet
+        final connectivity = await Connectivity().checkConnectivity();
+        final hasInternet = !connectivity.contains(ConnectivityResult.none);
 
-          throw Exception('Failed to save transaction: ${response.body}');
+        if (!hasInternet) {
+          savedOffline = true;
         }
 
+        // 3. If online, sync to server
+        if (hasInternet) {
+          try {
+            final response = await http.post(
+              Uri.parse('http://10.0.2.2:8080/api/transactions'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({
+                'userId': userId,
+                'type': selectedType,
+                'amount': double.parse(amountController.text.trim()),
+                'description': descriptionController.text.trim(),
+                'date': selectedDate.toIso8601String().substring(0, 10),
+                'categoryId': selectedCategoryId,
+              }),
+            );
+
+            if (response.statusCode == 200 || response.statusCode == 201) {
+              await localTransactionService.markSynced(localId);
+            } else {
+              debugPrint('Server save failed: ${response.statusCode}');
+            }
+          } catch (e) {
+            debugPrint('Sync failed: $e');
+          }
+        }
+
+        // 4. Recurring logic (unchanged)
         if (isRecurring) {
           final nextDueDate = calculateNextDueDate(
             selectedDate,
@@ -667,6 +745,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           content: Text(
             isEditMode
                 ? 'Transaction updated'
+                : savedOffline
+                ? 'Saved offline. Will sync when internet returns.'
                 : isIncome
                 ? 'Income added'
                 : 'Expense added',
@@ -677,14 +757,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(getFriendlyError(error))));
     } finally {
       if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
+        setState(() => isLoading = false);
       }
     }
   }
@@ -915,7 +992,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
                     if (changed == true) {
                       setState(() {
-                        categoriesFuture = categoryService.getCategories();
+                        categoriesFuture = loadCategoriesWithCache();
                       });
                     }
                   },

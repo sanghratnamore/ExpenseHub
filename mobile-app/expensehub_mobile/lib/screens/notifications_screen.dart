@@ -115,11 +115,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     isClosing = true;
 
-    await markAllRead();
+    // Close the screen immediately — works offline
+    if (mounted) {
+      Navigator.pop(context);
+    }
 
-    if (!mounted) return;
-
-    Navigator.pop(context);
+    // Mark all read in the background (will retry when online)
+    try {
+      await markAllRead();
+    } catch (_) {
+      // Offline — will sync when internet returns
+    }
   }
 
   Future<void> deleteNotification(AppNotification notification) async {

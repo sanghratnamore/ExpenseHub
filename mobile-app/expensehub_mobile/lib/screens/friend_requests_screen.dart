@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../utils/error_messages.dart';
 import '../models/friend_request.dart';
 import '../services/friend_service.dart';
+import '../services/cache_service.dart';
 
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
@@ -10,6 +11,7 @@ const Color kInk = Color(0xFF0F172A);
 const Color kMuted = Color(0xFF64748B);
 const Color kSurface = Color(0xFFF6F7F9);
 const Color kBorder = Color(0xFFE2E8F0);
+const Color kDanger = Color(0xFFE11D48);
 
 class FriendRequestsScreen extends StatefulWidget {
   const FriendRequestsScreen({super.key});
@@ -20,6 +22,7 @@ class FriendRequestsScreen extends StatefulWidget {
 
 class _FriendRequestsScreenState extends State<FriendRequestsScreen> {
   final FriendService _friendService = FriendService();
+  final CacheService _cacheService = CacheService();
 
   List<FriendRequest> requests = [];
   bool isLoading = true;
@@ -36,6 +39,25 @@ class _FriendRequestsScreenState extends State<FriendRequestsScreen> {
     try {
       final loadedRequests = await _friendService.getIncomingRequests();
 
+      // Cache for offline use
+      await _cacheService.saveCache(
+        'friend_requests_cache',
+        loadedRequests
+            .map(
+              (request) => <String, dynamic>{
+                'id': request.id,
+                'requesterId': request.requesterId,
+                'requesterName': request.requesterName,
+                'requesterEmail': request.requesterEmail,
+                'receiverId': request.receiverId,
+                'receiverName': request.receiverName,
+                'receiverEmail': request.receiverEmail,
+                'status': request.status,
+              },
+            )
+            .toList(),
+      );
+
       if (!mounted) return;
 
       setState(() {
@@ -43,8 +65,17 @@ class _FriendRequestsScreenState extends State<FriendRequestsScreen> {
         isLoading = false;
       });
     } catch (_) {
+      // Offline — read from cache
+      final cached = await _cacheService.getCachedList('friend_requests_cache');
+
       if (!mounted) return;
-      setState(() => isLoading = false);
+
+      setState(() {
+        requests = cached
+            .map((item) => FriendRequest.fromJson(item as Map<String, dynamic>))
+            .toList();
+        isLoading = false;
+      });
     }
   }
 
@@ -86,17 +117,17 @@ class _FriendRequestsScreenState extends State<FriendRequestsScreen> {
   }
 
   Future<void> _openRequestProfile(FriendRequest request) async {
-  final changed = await Navigator.push<bool>(
-    context,
-    MaterialPageRoute(
-      builder: (_) => FriendRequestDetailScreen(request: request),
-    ),
-  );
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FriendRequestDetailScreen(request: request),
+      ),
+    );
 
-  if (changed == true) {
-    loadRequests();
+    if (changed == true) {
+      loadRequests();
+    }
   }
-}
 
   @override
   Widget build(BuildContext context) {

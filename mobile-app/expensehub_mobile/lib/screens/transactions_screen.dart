@@ -9,26 +9,25 @@ import '../theme/app_spacing.dart';
 import '../widgets/eh_search_bar.dart';
 import 'transaction_details_sheet.dart';
 import '../widgets/notification_bell_button.dart';
+import '../services/local_transaction_service.dart';
+import '../services/auth_service.dart';
 
 class TransactionsScreen extends StatefulWidget {
   final String? initialFilter;
   final String? initialRange;
 
-  const TransactionsScreen({
-    super.key,
-    this.initialFilter,
-    this.initialRange,
-  });
+  const TransactionsScreen({super.key, this.initialFilter, this.initialRange});
 
   @override
-  TransactionsScreenState createState() =>
-      TransactionsScreenState();
+  TransactionsScreenState createState() => TransactionsScreenState();
 }
 
-class TransactionsScreenState
-    extends State<TransactionsScreen> {
+class TransactionsScreenState extends State<TransactionsScreen> {
   final expenseService = ExpenseService();
   final searchController = TextEditingController();
+  final AuthService authService = AuthService();
+  final LocalTransactionService localTransactionService =
+      LocalTransactionService();
 
   String searchQuery = '';
   List<Expense> expenses = [];
@@ -43,8 +42,7 @@ class TransactionsScreenState
   void initState() {
     super.initState();
 
-    final initialFilter =
-        widget.initialFilter?.toUpperCase();
+    final initialFilter = widget.initialFilter?.toUpperCase();
 
     if (initialFilter == 'INCOME') {
       selectedFilter = 'Income';
@@ -71,68 +69,57 @@ class TransactionsScreenState
       errorMessage = null;
     });
 
-    try {
-      final result =
-          await expenseService.getExpenses();
+    final userId = await authService.getUserId();
 
+    if (userId == null) {
       if (!mounted) return;
-
       setState(() {
-        expenses = result;
+        errorMessage = 'Please log in again';
         isLoading = false;
       });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        errorMessage = error.toString();
-        isLoading = false;
-      });
+      return;
     }
+
+    final result = await localTransactionService.getExpensesWithCategories(
+      userId,
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      expenses = result;
+      isLoading = false;
+    });
   }
 
- DateTime? getTransactionSortTime(Expense expense) {
-  final created = expense.createdAt;
+  DateTime? getTransactionSortTime(Expense expense) {
+    final created = expense.createdAt;
 
-  if (created != null && created.isNotEmpty) {
-    final parsedCreated = DateTime.tryParse(created);
+    if (created != null && created.isNotEmpty) {
+      final parsedCreated = DateTime.tryParse(created);
 
-    if (parsedCreated != null) {
-      return parsedCreated;
+      if (parsedCreated != null) {
+        return parsedCreated;
+      }
     }
-  }
 
-  return DateTime.tryParse(expense.date);
-}
+    return DateTime.tryParse(expense.date);
+  }
 
   DateTime get rangeStart {
     final now = DateTime.now();
 
     switch (selectedRange) {
       case 'Week':
-        final monday = now.subtract(
-          Duration(days: now.weekday - 1),
-        );
+        final monday = now.subtract(Duration(days: now.weekday - 1));
 
-        return DateTime(
-          monday.year,
-          monday.month,
-          monday.day,
-        );
+        return DateTime(monday.year, monday.month, monday.day);
 
       case 'Month':
-        return DateTime(
-          selectedMonth.year,
-          selectedMonth.month,
-          1,
-        );
+        return DateTime(selectedMonth.year, selectedMonth.month, 1);
 
       case 'Year':
-        return DateTime(
-          selectedMonth.year,
-          1,
-          1,
-        );
+        return DateTime(selectedMonth.year, 1, 1);
 
       default:
         return DateTime(2000);
@@ -144,31 +131,17 @@ class TransactionsScreenState
 
     switch (selectedRange) {
       case 'Week':
-        final monday = now.subtract(
-          Duration(days: now.weekday - 1),
-        );
+        final monday = now.subtract(Duration(days: now.weekday - 1));
 
-        final start = DateTime(
-          monday.year,
-          monday.month,
-          monday.day,
-        );
+        final start = DateTime(monday.year, monday.month, monday.day);
 
         return start.add(const Duration(days: 7));
 
       case 'Month':
-        return DateTime(
-          selectedMonth.year,
-          selectedMonth.month + 1,
-          1,
-        );
+        return DateTime(selectedMonth.year, selectedMonth.month + 1, 1);
 
       case 'Year':
-        return DateTime(
-          selectedMonth.year + 1,
-          1,
-          1,
-        );
+        return DateTime(selectedMonth.year + 1, 1, 1);
 
       default:
         return DateTime(2100);
@@ -179,19 +152,9 @@ class TransactionsScreenState
     List<Expense> result;
 
     if (selectedFilter == 'Income') {
-      result = expenses
-          .where(
-            (e) =>
-                e.type.toUpperCase() == 'INCOME',
-          )
-          .toList();
+      result = expenses.where((e) => e.type.toUpperCase() == 'INCOME').toList();
     } else if (selectedFilter == 'Expense') {
-      result = expenses
-          .where(
-            (e) =>
-                e.type.toUpperCase() != 'INCOME',
-          )
-          .toList();
+      result = expenses.where((e) => e.type.toUpperCase() != 'INCOME').toList();
     } else {
       result = List<Expense>.from(expenses);
     }
@@ -204,8 +167,7 @@ class TransactionsScreenState
 
       if (date == null) return false;
 
-      return !date.isBefore(start) &&
-          date.isBefore(end);
+      return !date.isBefore(start) && date.isBefore(end);
     }).toList();
 
     final query = searchQuery.trim().toLowerCase();
@@ -213,14 +175,11 @@ class TransactionsScreenState
     final filteredTransactions = query.isEmpty
         ? rangeTransactions
         : rangeTransactions.where((expense) {
-            final description =
-                expense.description.toLowerCase();
+            final description = expense.description.toLowerCase();
 
-            final category =
-                (expense.category ?? '').toLowerCase();
+            final category = (expense.category ?? '').toLowerCase();
 
-            return description.contains(query) ||
-                category.contains(query);
+            return description.contains(query) || category.contains(query);
           }).toList();
 
     filteredTransactions.sort((a, b) {
@@ -254,13 +213,11 @@ class TransactionsScreenState
         expense.amount.toString(),
       ].join(' ');
 
-      for (final word
-          in text.split(RegExp(r'\s+'))) {
-        final cleanWord = word.toLowerCase()
-            .replaceAll(
-              RegExp(r'[^a-z0-9]'),
-              '',
-            );
+      for (final word in text.split(RegExp(r'\s+'))) {
+        final cleanWord = word.toLowerCase().replaceAll(
+          RegExp(r'[^a-z0-9]'),
+          '',
+        );
 
         if (cleanWord.length < 2) continue;
 
@@ -285,9 +242,7 @@ class TransactionsScreenState
     return suggestions.take(8).toList();
   }
 
-  Future<void> openTransaction(
-    Expense expense,
-  ) async {
+  Future<void> openTransaction(Expense expense) async {
     await showTransactionDetailsSheet(
       context: context,
       expense: expense,
@@ -295,30 +250,21 @@ class TransactionsScreenState
     );
   }
 
-  Future<void> deleteTransaction(
-    Expense expense,
-  ) async {
+  Future<void> deleteTransaction(Expense expense) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title:
-              const Text('Delete transaction?'),
-          content: const Text(
-            'This transaction will be permanently deleted.',
-          ),
+          title: const Text('Delete transaction?'),
+          content: const Text('This transaction will be permanently deleted.'),
           actions: [
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(context, false),
+              onPressed: () => Navigator.pop(context, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () =>
-                  Navigator.pop(context, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-              ),
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
               child: const Text('Delete'),
             ),
           ],
@@ -329,28 +275,19 @@ class TransactionsScreenState
     if (confirmed != true) return;
 
     try {
-      await expenseService.deleteExpense(
-        expense.id,
-      );
+      await expenseService.deleteExpense(expense.id);
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Transaction deleted'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
 
       loadExpenses();
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content:
-              Text('Delete failed: $error'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Delete failed: $error')));
     }
   }
 
@@ -358,9 +295,7 @@ class TransactionsScreenState
     final picked = await showModalBottomSheet<String>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
         return SafeArea(
@@ -371,38 +306,26 @@ class TransactionsScreenState
                 padding: EdgeInsets.all(16),
                 child: Text(
                   'Select period',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
               ),
-              for (final range in [
-                'Week',
-                'Month',
-                'Year',
-                'All'
-              ])
+              for (final range in ['Week', 'Month', 'Year', 'All'])
                 ListTile(
                   leading: Icon(
                     range == 'Week'
                         ? Icons.date_range
                         : range == 'Month'
-                            ? Icons.calendar_month
-                            : range == 'Year'
-                                ? Icons.calendar_today
-                                : Icons.all_inclusive,
+                        ? Icons.calendar_month
+                        : range == 'Year'
+                        ? Icons.calendar_today
+                        : Icons.all_inclusive,
                     color: AppColors.primary,
                   ),
                   title: Text(range),
                   trailing: selectedRange == range
-                      ? const Icon(
-                          Icons.check,
-                          color: AppColors.primary,
-                        )
+                      ? const Icon(Icons.check, color: AppColors.primary)
                       : null,
-                  onTap: () =>
-                      Navigator.pop(context, range),
+                  onTap: () => Navigator.pop(context, range),
                 ),
               const SizedBox(height: 8),
             ],
@@ -442,11 +365,9 @@ class TransactionsScreenState
       case 'Week':
         return 'This week';
       case 'Month':
-        return DateFormat('MMM yy')
-            .format(selectedMonth);
+        return DateFormat('MMM yy').format(selectedMonth);
       case 'Year':
-        return DateFormat('yyyy')
-            .format(selectedMonth);
+        return DateFormat('yyyy').format(selectedMonth);
       default:
         return 'All time';
     }
@@ -454,8 +375,7 @@ class TransactionsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final filteredExpenses =
-        getFilteredExpenses();
+    final filteredExpenses = getFilteredExpenses();
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -465,362 +385,237 @@ class TransactionsScreenState
         elevation: 0,
         title: const Text(
           'History',
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
         ),
-        actions : const [
-          NotificationBellButton(),
-          SizedBox(width: 8),
-        ],
+        actions: const [NotificationBellButton(), SizedBox(width: 8)],
       ),
       body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : errorMessage != null
-              ? Center(
-                  child: Text(errorMessage!),
-                )
-              : Column(
-                  children: [
-                    Padding(
-                      padding:
-                          const EdgeInsets.fromLTRB(
-                        16,
-                        16,
-                        16,
-                        8,
-                      ),
-                      child: EhSearchBar(
-                        controller: searchController,
-                        hintText:
-                            'Search transactions...',
-                        onChanged: (value) {
-                          setState(() {
-                            searchQuery = value;
-                          });
-                        },
-                        onClear: () {
-                          setState(() {
-                            searchQuery = '';
-                          });
-                        },
-                      ),
-                    ),
-                    Padding(
-                      padding:
-                          const EdgeInsets.fromLTRB(
-                        16,
-                        0,
-                        16,
-                        8,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: SingleChildScrollView(
-                              scrollDirection:
-                                  Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  _filterChip('All'),
-                                  const SizedBox(
-                                      width: 6),
-                                  _filterChip('Income'),
-                                  const SizedBox(
-                                      width: 6),
-                                  _filterChip(
-                                      'Expense'),
-                                ],
-                              ),
-                            ),
+          ? Center(child: Text(errorMessage!))
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: EhSearchBar(
+                    controller: searchController,
+                    hintText: 'Search transactions...',
+                    onChanged: (value) {
+                      setState(() {
+                        searchQuery = value;
+                      });
+                    },
+                    onClear: () {
+                      setState(() {
+                        searchQuery = '';
+                      });
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _filterChip('All'),
+                              const SizedBox(width: 6),
+                              _filterChip('Income'),
+                              const SizedBox(width: 6),
+                              _filterChip('Expense'),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: _openRangePicker,
-                            child: Container(
-                              padding: const EdgeInsets
-                                  .symmetric(
-                                horizontal: 10,
-                                vertical: 7,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: _openRangePicker,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.shade50,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.teal.shade200),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.calendar_month,
+                                size: 16,
+                                color: Colors.teal,
                               ),
-                              decoration: BoxDecoration(
-                                color: Colors
-                                    .teal.shade50,
-                                borderRadius:
-                                    BorderRadius.circular(
-                                        20),
-                                border: Border.all(
-                                  color: Colors
-                                      .teal.shade200,
+                              const SizedBox(width: 5),
+                              Text(
+                                rangeLabel,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.teal,
                                 ),
                               ),
-                              child: Row(
-                                mainAxisSize:
-                                    MainAxisSize.min,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: filteredExpenses.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: EhCard(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
-                                    Icons
-                                        .calendar_month,
-                                    size: 16,
-                                    color: Colors.teal,
+                                  Container(
+                                    padding: const EdgeInsets.all(18),
+                                    decoration: const BoxDecoration(
+                                      color: AppColors.primarySoft,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.receipt_long,
+                                      size: 34,
+                                      color: AppColors.primary,
+                                    ),
                                   ),
-                                  const SizedBox(
-                                      width: 5),
-                                  Text(
-                                    rangeLabel,
-                                    style:
-                                        const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight:
-                                          FontWeight
-                                              .w600,
-                                      color:
-                                          Colors.teal,
+                                  AppSpacing.gapMd,
+                                  const Text(
+                                    'No transactions found',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Try another period, search term, or filter.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 13,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: filteredExpenses.isEmpty
-                          ? Center(
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.all(
-                                        20),
-                                child: EhCard(
-                                  padding:
-                                      const EdgeInsets
-                                          .all(28),
-                                  child: Column(
-                                    mainAxisSize:
-                                        MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        padding:
-                                            const EdgeInsets
-                                                .all(18),
-                                        decoration:
-                                            const BoxDecoration(
-                                          color: AppColors
-                                              .primarySoft,
-                                          shape: BoxShape
-                                              .circle,
-                                        ),
-                                        child:
-                                            const Icon(
-                                          Icons
-                                              .receipt_long,
-                                          size: 34,
-                                          color: AppColors
-                                              .primary,
-                                        ),
-                                      ),
-                                      AppSpacing.gapMd,
-                                      const Text(
-                                        'No transactions found',
-                                        style:
-                                            TextStyle(
-                                          fontWeight:
-                                              FontWeight
-                                                  .bold,
-                                          fontSize: 16,
-                                          color: AppColors
-                                              .textPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(
-                                          height: 6),
-                                      const Text(
-                                        'Try another period, search term, or filter.',
-                                        textAlign:
-                                            TextAlign
-                                                .center,
-                                        style: TextStyle(
-                                          color: AppColors
-                                              .textSecondary,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          itemCount: filteredExpenses.length,
+                          itemBuilder: (context, index) {
+                            final expense = filteredExpenses[index];
+
+                            final isIncome =
+                                expense.type.toUpperCase() == 'INCOME';
+
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: EhCard(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 14,
                                 ),
-                              ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets
-                                  .fromLTRB(
-                                16,
-                                0,
-                                16,
-                                16,
-                              ),
-                              itemCount:
-                                  filteredExpenses
-                                      .length,
-                              itemBuilder:
-                                  (context, index) {
-                                final expense =
-                                    filteredExpenses[
-                                        index];
-
-                                final isIncome =
-                                    expense.type
-                                            .toUpperCase() ==
-                                        'INCOME';
-
-                                return Padding(
-                                  padding:
-                                      const EdgeInsets
-                                          .only(
-                                    bottom: 12,
-                                  ),
-                                  child: EhCard(
-                                    padding: const EdgeInsets
-                                        .symmetric(
-                                      horizontal: 16,
-                                      vertical: 14,
+                                onTap: () => openTransaction(expense),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: isIncome
+                                            ? AppColors.income.withValues(
+                                                alpha: 0.12,
+                                              )
+                                            : AppColors.expense.withValues(
+                                                alpha: 0.12,
+                                              ),
+                                        borderRadius: BorderRadius.circular(15),
+                                      ),
+                                      child: Icon(
+                                        isIncome
+                                            ? Icons.arrow_downward
+                                            : Icons.arrow_upward,
+                                        color: isIncome
+                                            ? AppColors.income
+                                            : AppColors.expense,
+                                        size: 20,
+                                      ),
                                     ),
-                                    onTap: () =>
-                                        openTransaction(
-                                            expense),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 44,
-                                          height: 44,
-                                          alignment:
-                                              Alignment
-                                                  .center,
-                                          decoration:
-                                              BoxDecoration(
-                                            color: isIncome
-                                                ? AppColors
-                                                    .income
-                                                    .withValues(
-                                                  alpha:
-                                                      0.12,
-                                                )
-                                                : AppColors
-                                                    .expense
-                                                    .withValues(
-                                                  alpha:
-                                                      0.12,
-                                                ),
-                                            borderRadius:
-                                                BorderRadius
-                                                    .circular(
-                                                        15),
-                                          ),
-                                          child: Icon(
-                                            isIncome
-                                                ? Icons
-                                                    .arrow_downward
-                                                : Icons
-                                                    .arrow_upward,
-                                            color: isIncome
-                                                ? AppColors
-                                                    .income
-                                                : AppColors
-                                                    .expense,
-                                            size: 20,
-                                          ),
-                                        ),
-                                        const SizedBox(
-                                            width: 14),
-                                        Expanded(
-                                          child:
-                                              Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment
-                                                    .start,
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
                                             children: [
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child:
-                                                        Text(
-                                                      expense
-                                                          .description,
-                                                      maxLines:
-                                                          1,
-                                                      overflow:
-                                                          TextOverflow
-                                                              .ellipsis,
-                                                      style:
-                                                          const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color:
-                                                            AppColors.textPrimary,
-                                                      ),
-                                                    ),
+                                              Expanded(
+                                                child: Text(
+                                                  expense.description,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                    color:
+                                                        AppColors.textPrimary,
                                                   ),
-                                                  if (expense
-                                                      .isRecurring)
-                                                    const Icon(
-                                                      Icons
-                                                          .repeat,
-                                                      size:
-                                                          15,
-                                                      color:
-                                                          AppColors.primary,
-                                                    ),
-                                                ],
-                                              ),
-                                              const SizedBox(
-                                                  height:
-                                                      4),
-                                              Text(
-                                                '${expense.category ?? 'Uncategorized'} • ${expense.date}',
-                                                maxLines:
-                                                    1,
-                                                overflow:
-                                                    TextOverflow
-                                                        .ellipsis,
-                                                style:
-                                                    const TextStyle(
-                                                  fontSize:
-                                                      12,
-                                                  color:
-                                                      AppColors.textSecondary,
                                                 ),
                                               ),
+                                              if (expense.isRecurring)
+                                                const Icon(
+                                                  Icons.repeat,
+                                                  size: 15,
+                                                  color: AppColors.primary,
+                                                ),
                                             ],
                                           ),
-                                        ),
-                                        const SizedBox(
-                                            width: 10),
-                                        Text(
-                                          '${isIncome ? '+' : '-'}₹${expense.amount.toStringAsFixed(2)}',
-                                          style:
-                                              TextStyle(
-                                            fontWeight:
-                                                FontWeight
-                                                    .bold,
-                                            color: isIncome
-                                                ? AppColors
-                                                    .income
-                                                : AppColors
-                                                    .expense,
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${expense.category ?? 'Uncategorized'} • ${expense.date}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.textSecondary,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      '${isIncome ? '+' : '-'}₹${expense.amount.toStringAsFixed(2)}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: isIncome
+                                            ? AppColors.income
+                                            : AppColors.expense,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                 ),
+              ],
+            ),
     );
   }
 
@@ -831,8 +626,7 @@ class TransactionsScreenState
       label: Text(label),
       selected: isSelected,
       visualDensity: VisualDensity.compact,
-      materialTapTargetSize:
-          MaterialTapTargetSize.shrinkWrap,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       onSelected: (_) {
         setState(() {
           selectedFilter = label;
@@ -861,9 +655,7 @@ class DetailCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.grey.shade50,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: Colors.grey.shade200,
-        ),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Row(
         children: [
@@ -873,24 +665,16 @@ class DetailCard extends StatelessWidget {
               color: Colors.teal.shade50,
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              icon,
-              color: Colors.teal.shade700,
-              size: 20,
-            ),
+            child: Icon(icon, color: Colors.teal.shade700, size: 20),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
                 ),
                 const SizedBox(height: 4),
                 Text(

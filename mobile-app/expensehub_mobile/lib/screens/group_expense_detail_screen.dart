@@ -6,7 +6,13 @@ import '../models/group_expense_detail.dart';
 import '../services/group_service.dart';
 import 'group_edit_expense_screen.dart';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+
+import '../services/offline_action_service.dart';
+
 import 'package:intl/intl.dart';
+
+import '../services/cache_service.dart';
 
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
@@ -33,8 +39,9 @@ class GroupExpenseDetailScreen extends StatefulWidget {
 
 class _GroupExpenseDetailScreenState extends State<GroupExpenseDetailScreen> {
   final GroupService _groupService = GroupService();
-
+  final CacheService _cacheService = CacheService();
   late Future<GroupExpenseDetail> _expenseDetailFuture;
+  final OfflineActionService offlineActionService = OfflineActionService();
 
   bool _isDeleting = false;
 
@@ -45,12 +52,77 @@ class _GroupExpenseDetailScreenState extends State<GroupExpenseDetailScreen> {
   }
 
   void _loadExpenseDetail() {
+    final cacheKey =
+        'group_expense_detail_${widget.group.id}_${widget.expenseId}';
+
     setState(() {
-      _expenseDetailFuture = _groupService.getGroupExpenseDetail(
+      _expenseDetailFuture = _loadWithCache(cacheKey);
+    });
+  }
+
+  Future<GroupExpenseDetail> _loadWithCache(String cacheKey) async {
+    try {
+      final detail = await _groupService.getGroupExpenseDetail(
         groupId: widget.group.id,
         expenseId: widget.expenseId,
       );
-    });
+
+      await _cacheService.saveCache(cacheKey, detail.toJson());
+
+      return detail;
+    } catch (error) {
+      final cached = await _cacheService.getCachedMap(cacheKey);
+
+      if (cached != null) {
+        return GroupExpenseDetail.fromJson(cached);
+      }
+
+      // Fallback: build detail from the cached group expense list.
+      // This works for both normal expenses and offline-added expenses.
+      final groupExpenses = await _cacheService.getCachedList(
+        'group_expenses_${widget.group.id}',
+      );
+
+      final matchingExpense = groupExpenses.firstWhere(
+        (item) =>
+            item is Map<String, dynamic> && item['id'] == widget.expenseId,
+        orElse: () => null,
+      );
+
+      if (matchingExpense != null) {
+        final expenseMap = matchingExpense as Map<String, dynamic>;
+
+        return GroupExpenseDetail.fromJson({
+          'id': expenseMap['id'],
+          'description': expenseMap['description'],
+          'amount': expenseMap['amount'],
+          'expenseDate': expenseMap['expenseDate'],
+          'paidById': expenseMap['paidById'],
+          'paidByName': expenseMap['paidByName'],
+          'categoryId': expenseMap['categoryId'],
+          'categoryName': expenseMap['categoryName'],
+          'updatedAt': expenseMap['updatedAt'],
+          'updatedByName': expenseMap['updatedByName'],
+          'splits': <dynamic>[],
+        });
+      }
+
+      throw Exception(getFriendlyError(error));
+    }
+  }
+
+  Future<void> _removeExpenseFromGroupCache() async {
+    final cacheKey = 'group_expenses_${widget.group.id}';
+
+    final cached = await _cacheService.getCachedList(cacheKey);
+
+    final updated = cached.where((item) {
+      final cachedId = (item as Map)['id']?.toString() ?? '';
+
+      return cachedId != widget.expenseId.toString();
+    }).toList();
+
+    await _cacheService.saveCache(cacheKey, updated);
   }
 
   Future<void> _editExpense(GroupExpenseDetail expense) async {
@@ -108,6 +180,43 @@ class _GroupExpenseDetailScreenState extends State<GroupExpenseDetailScreen> {
     });
 
     try {
+      final connectivityResult = await Connectivity().checkConnectivity();
+      final bool isOffline;
+
+      if (connectivityResult is List<ConnectivityResult>) {
+        isOffline = connectivityResult.contains(ConnectivityResult.none);
+      } else {
+        isOffline = connectivityResult == ConnectivityResult.none;
+      }
+
+      if (isOffline) {
+        if (widget.expenseId.startsWith('offline')) {
+          await offlineActionService.cancelPendingAction(
+            'add_group_expense',
+            widget.expenseId,
+          );
+        } else {
+          await offlineActionService.queueAction('delete_group_expense', {
+            'groupId': widget.group.id.toString(),
+            'expenseId': widget.expenseId,
+          });
+        }
+
+        // Remove the expense from the local group expense cache immediately.
+        await _removeExpenseFromGroupCache();
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Delete saved offline. Will sync when online.'),
+          ),
+        );
+
+        Navigator.pop(context, true);
+        return;
+      }
+
       await _groupService.deleteGroupExpense(
         groupId: widget.group.id,
         expenseId: widget.expenseId,

@@ -3,7 +3,10 @@ import 'package:intl/intl.dart';
 
 import '../models/recurring_transaction.dart';
 import '../services/recurring_transaction_service.dart';
+import '../services/local_recurring_service.dart';
 import 'edit_recurring_transaction_screen.dart';
+
+final LocalRecurringService localRecurringService = LocalRecurringService();
 
 Future<void> showRecurringDetailsSheet({
   required BuildContext context,
@@ -302,32 +305,25 @@ Future<void> toggleRecurring({
   required RecurringTransactionService recurringService,
   required VoidCallback onChanged,
 }) async {
-  try {
-    if (transaction.active) {
-      await recurringService.pauseRecurringTransaction(transaction.id!);
-    } else {
-      await recurringService.resumeRecurringTransaction(transaction.id!);
-    }
+  // Toggle locally first — works offline
+  await localRecurringService.toggleActive(
+    transaction.id!,
+    !transaction.active,
+  );
 
-    if (!context.mounted) return;
+  if (!context.mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          transaction.active
-              ? 'Recurring transaction paused'
-              : 'Recurring transaction resumed',
-        ),
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        transaction.active
+            ? 'Recurring transaction paused'
+            : 'Recurring transaction resumed',
       ),
-    );
+    ),
+  );
 
-    onChanged();
-  } catch (error) {
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Action failed: $error')));
-  }
+  onChanged();
 }
 
 Future<void> deleteRecurring({
@@ -361,22 +357,16 @@ Future<void> deleteRecurring({
 
   if (confirmed != true) return;
 
-  try {
-    await recurringService.deleteRecurringTransaction(transaction.id!);
+  // Delete locally first — works offline
+  await localRecurringService.markPendingDelete(transaction.id!);
 
-    if (!context.mounted) return;
+  if (!context.mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Recurring transaction deleted')),
-    );
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Recurring transaction deleted')),
+  );
 
-    onChanged();
-  } catch (error) {
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Delete failed: $error')));
-  }
+  onChanged();
 }
 
 String getFrequencyText(String frequency) {

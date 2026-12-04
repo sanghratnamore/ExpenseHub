@@ -18,6 +18,10 @@ import '../services/app_notification_service.dart';
 import 'notifications_screen.dart';
 import 'recurring_transactions_screen.dart';
 import '../services/notification_service.dart';
+import '../services/local_transaction_service.dart';
+import '../services/local_category_service.dart';
+import '../services/cache_service.dart';
+import '../services/sync_service.dart';
 
 class HomeScreen extends StatefulWidget {
   final ValueChanged<Expense>? onTransactionSelected;
@@ -45,6 +49,8 @@ class HomeScreenState extends State<HomeScreen> {
 
   List<Group> groups = [];
   bool isLoadingGroups = true;
+  final LocalTransactionService localTransactionService =
+      LocalTransactionService();
 
   ValueChanged<Expense>? get onTransactionSelected =>
       widget.onTransactionSelected;
@@ -53,7 +59,8 @@ class HomeScreenState extends State<HomeScreen> {
   bool isLoading = true;
   String? errorMessage;
   String userName = '';
-
+  final CacheService cacheService = CacheService();
+  final LocalCategoryService localCategoryService = LocalCategoryService();
   Timer? _notificationTimer;
   int unreadCount = 0;
 
@@ -144,17 +151,22 @@ class HomeScreenState extends State<HomeScreen> {
     try {
       final result = await groupService.getGroups();
 
-      if (!mounted) return;
+      // Cache for offline use
+      final jsonList = result.map((g) => g.toJson()).toList();
+      await cacheService.saveCache(SyncService.groupsCacheKey, jsonList);
 
+      if (!mounted) return;
       setState(() {
         groups = result;
         isLoadingGroups = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      // Offline — read from cache
+      final cached = await SyncService().getCachedGroups();
 
+      if (!mounted) return;
       setState(() {
-        groups = [];
+        groups = cached;
         isLoadingGroups = false;
       });
     }
@@ -184,23 +196,43 @@ class HomeScreenState extends State<HomeScreen> {
       errorMessage = null;
     });
 
-    try {
-      final result = await expenseService.getExpenses();
-
+    final userId = await authService.getUserId();
+    if (userId == null) {
       if (!mounted) return;
-
       setState(() {
-        expenses = result;
+        errorMessage = 'Please log in again';
         isLoading = false;
       });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        errorMessage = error.toString();
-        isLoading = false;
-      });
+      return;
     }
+
+    final rows = await localTransactionService.getTransactions(userId);
+    final categoryRows = await localCategoryService.getCategories();
+
+    final categoryNames = <String, String>{};
+    for (final c in categoryRows) {
+      categoryNames[c['id'] as String] = c['name'] as String;
+    }
+
+    final result = rows.map((row) {
+      final categoryId = row['category_id'] as String?;
+      return Expense(
+        id: row['id'] as String,
+        type: row['type'] as String,
+        amount: (row['amount'] as num).toDouble(),
+        description: row['description'] as String? ?? '',
+        date: row['date'] as String,
+        categoryId: categoryId,
+        category: categoryId != null ? categoryNames[categoryId] : null,
+        createdAt: row['created_at'] as String?,
+      );
+    }).toList();
+
+    if (!mounted) return;
+    setState(() {
+      expenses = result;
+      isLoading = false;
+    });
   }
 
   List<Expense> getRangeExpenses() {
@@ -209,8 +241,9 @@ class HomeScreenState extends State<HomeScreen> {
     DateTime endDate;
 
     if (selectedRange == 'Week') {
-      startDate = now.subtract(Duration(days: now.weekday - 1));
-      endDate = startDate.add(const Duration(days: 7));
+      startDate = now.subtract(const Duration(days: 6));
+      startDate = DateTime(startDate.year, startDate.month, startDate.day);
+      endDate = DateTime(now.year, now.month, now.day + 1);
     } else if (selectedRange == 'Year') {
       startDate = DateTime(now.year, 1, 1);
       endDate = DateTime(now.year + 1, 1, 1);

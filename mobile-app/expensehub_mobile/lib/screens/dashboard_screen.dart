@@ -9,6 +9,8 @@ import '../services/expense_service.dart';
 import 'category_details_screen.dart';
 import 'reports_screen.dart';
 
+import '../services/local_transaction_service.dart';
+
 const Color kPrimary = Color(0xFF0F766E);
 const Color kPrimarySoft = Color(0xFF14B8A6);
 const Color kIncomeColor = Color(0xFF059669);
@@ -31,6 +33,8 @@ class DashboardScreenState extends State<DashboardScreen> {
   final expenseService = ExpenseService();
   final authService = AuthService();
   final budgetController = TextEditingController();
+  final LocalTransactionService localTransactionService =
+      LocalTransactionService();
 
   List<Expense> expenses = [];
   bool isLoading = true;
@@ -84,26 +88,26 @@ class DashboardScreenState extends State<DashboardScreen> {
   Future<void> loadExpenses() async {
     setState(() {
       isLoading = true;
-      errorMessage = null;
     });
 
-    try {
-      final result = await expenseService.getExpenses();
-
+    final userId = await authService.getUserId();
+    if (userId == null) {
       if (!mounted) return;
-
       setState(() {
-        expenses = result;
         isLoading = false;
       });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        errorMessage = error.toString();
-        isLoading = false;
-      });
+      return;
     }
+
+    final result = await localTransactionService.getExpensesWithCategories(
+      userId,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      expenses = result;
+      isLoading = false;
+    });
   }
 
   Future<void> openBudgetSheet() async {

@@ -18,12 +18,16 @@ class GroupMember {
       id: JsonUtils.parseId(json['id']),
       name: JsonUtils.parseString(json['name']),
       email: JsonUtils.parseString(json['email']),
-      role: JsonUtils.parseString(
-        json['role'],
-        fallback: 'MEMBER',
-      ),
+      role: JsonUtils.parseString(json['role'], fallback: 'MEMBER'),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'email': email,
+    'role': role,
+  };
 }
 
 class Group {
@@ -48,12 +52,16 @@ class Group {
       description: JsonUtils.parseString(json['description']),
       inviteCode: JsonUtils.parseOptionalString(json['inviteCode']),
       members: (json['members'] as List<dynamic>? ?? [])
-          .map(
-            (member) => GroupMember.fromJson(
-              member as Map<String, dynamic>,
-            ),
-          )
+          .map((member) => GroupMember.fromJson(member as Map<String, dynamic>))
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'description': description,
+    'inviteCode': inviteCode,
+    'members': members.map((m) => m.toJson()).toList(),
+  };
 }

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
-import '../utils/app_navigator.dart';
 import 'login_screen.dart';
 import 'main_shell.dart';
 
