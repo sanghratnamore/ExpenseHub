@@ -1,4 +1,4 @@
-**/application.properties
+
 !**/application-example.properties
 secrets/
 **/firebase-service-account.json
