@@ -14,11 +14,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Optional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -184,19 +184,11 @@ public class UserService {
 
         userRepository.save(user);
 
-        try {
-            emailService.sendVerificationEmail(
-                    user.getEmail(),
-                    otp,
-                    linkToken
-            );
-        } catch (Exception e) {
-            log.error(
-                    "Verification email could not be sent to {}",
-                    user.getEmail(),
-                    e
-            );
-        }
+        emailService.sendVerificationEmailAsync(
+                user.getEmail(),
+                otp,
+                linkToken
+        );
     }
 
     @Transactional
@@ -336,7 +328,7 @@ public class UserService {
 
         userRepository.save(user);
 
-        emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
+        emailService.sendPasswordResetOtpEmailAsync(user.getEmail(), otp);
     }
 
     @Transactional

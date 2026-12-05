@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -20,6 +21,23 @@ public class EmailService {
 
     @Value("${app.base-url}")
     private String baseUrl;
+
+    @Async
+    public void sendVerificationEmailAsync(
+            String toEmail,
+            String otp,
+            String linkToken
+    ) {
+        try {
+            sendVerificationEmail(toEmail, otp, linkToken);
+        } catch (Exception e) {
+            log.error(
+                    "Async verification email failed for {}",
+                    toEmail,
+                    e
+            );
+        }
+    }
 
     public void sendVerificationEmail(String toEmail, String otp, String linkToken) {
         validateEmailInputs(toEmail, otp, linkToken);
@@ -53,13 +71,18 @@ public class EmailService {
                 </div>
                 """.formatted(verificationLink, otp);
 
+        sendHtmlEmail(toEmail, subject, html, "verification email");
+    }
+
+    @Async
+    public void sendPasswordResetEmailAsync(String toEmail, String token) {
         try {
-            sendHtmlEmail(toEmail, subject, html, "verification email");
+            sendPasswordResetEmail(toEmail, token);
         } catch (Exception e) {
             log.error(
-                    "Email sending failed. DEMO OTP for {}: {}",
+                    "Async password reset email failed for {}",
                     toEmail,
-                    otp
+                    e
             );
         }
     }
@@ -101,6 +124,19 @@ public class EmailService {
         sendHtmlEmail(toEmail, subject, html, "password reset email");
     }
 
+    @Async
+    public void sendPasswordResetOtpEmailAsync(String toEmail, String otp) {
+        try {
+            sendPasswordResetOtpEmail(toEmail, otp);
+        } catch (Exception e) {
+            log.error(
+                    "Async password reset OTP email failed for {}",
+                    toEmail,
+                    e
+            );
+        }
+    }
+
     public void sendPasswordResetOtpEmail(String toEmail, String otp) {
         validateEmailInputs(toEmail, otp, null);
 
@@ -120,15 +156,7 @@ public class EmailService {
                 </div>
                 """.formatted(otp);
 
-        try {
-            sendHtmlEmail(toEmail, subject, html, "password reset OTP email");
-        } catch (Exception e) {
-            log.error(
-                    "Email sending failed. DEMO password-reset OTP for {}: {}",
-                    toEmail,
-                    otp
-            );
-        }
+        sendHtmlEmail(toEmail, subject, html, "password reset OTP email");
     }
 
     private void sendHtmlEmail(
