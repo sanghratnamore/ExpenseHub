@@ -1,26 +1,42 @@
 package com.expensehub.service;
 
-import jakarta.mail.internet.MimeMessage;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class EmailService {
 
-    private final JavaMailSender mailSender;
+    private static final String RESEND_API_URL =
+            "https://api.resend.com/emails";
 
-    @Value("${spring.mail.username}")
+    private final ObjectMapper objectMapper;
+
+    @Value("${resend.api-key}")
+    private String resendApiKey;
+
+    @Value("${resend.from-email}")
     private String fromEmail;
 
     @Value("${app.base-url}")
     private String baseUrl;
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(15))
+            .build();
 
     @Async
     public void sendVerificationEmailAsync(
@@ -39,7 +55,11 @@ public class EmailService {
         }
     }
 
-    public void sendVerificationEmail(String toEmail, String otp, String linkToken) {
+    public void sendVerificationEmail(
+            String toEmail,
+            String otp,
+            String linkToken
+    ) {
         validateEmailInputs(toEmail, otp, linkToken);
 
         String verificationLink =
@@ -71,11 +91,19 @@ public class EmailService {
                 </div>
                 """.formatted(verificationLink, otp);
 
-        sendHtmlEmail(toEmail, subject, html, "verification email");
+        sendEmailViaResend(
+                toEmail,
+                subject,
+                html,
+                "verification email"
+        );
     }
 
     @Async
-    public void sendPasswordResetEmailAsync(String toEmail, String token) {
+    public void sendPasswordResetEmailAsync(
+            String toEmail,
+            String token
+    ) {
         try {
             sendPasswordResetEmail(toEmail, token);
         } catch (Exception e) {
@@ -121,11 +149,19 @@ public class EmailService {
                 </div>
                 """.formatted(resetLink);
 
-        sendHtmlEmail(toEmail, subject, html, "password reset email");
+        sendEmailViaResend(
+                toEmail,
+                subject,
+                html,
+                "password reset email"
+        );
     }
 
     @Async
-    public void sendPasswordResetOtpEmailAsync(String toEmail, String otp) {
+    public void sendPasswordResetOtpEmailAsync(
+            String toEmail,
+            String otp
+    ) {
         try {
             sendPasswordResetOtpEmail(toEmail, otp);
         } catch (Exception e) {
@@ -156,41 +192,87 @@ public class EmailService {
                 </div>
                 """.formatted(otp);
 
-        sendHtmlEmail(toEmail, subject, html, "password reset OTP email");
+        sendEmailViaResend(
+                toEmail,
+                subject,
+                html,
+                "password reset OTP email"
+        );
     }
 
-    private void sendHtmlEmail(
+    private void sendEmailViaResend(
             String toEmail,
             String subject,
             String htmlContent,
             String emailType
     ) {
         try {
-            MimeMessage message = mailSender.createMimeMessage();
+            Map<String, Object> requestBody = Map.of(
+                    "from", fromEmail,
+                    "to", List.of(toEmail),
+                    "subject", subject,
+                    "html", htmlContent
+            );
 
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, true, "UTF-8");
+            String jsonBody = objectMapper.writeValueAsString(requestBody);
 
-            helper.setFrom(fromEmail);
-            helper.setTo(toEmail);
-            helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(RESEND_API_URL))
+                    .timeout(Duration.ofSeconds(20))
+                    .header(
+                            "Authorization",
+                            "Bearer " + resendApiKey
+                    )
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                    .build();
 
-            mailSender.send(message);
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
 
-            log.info("{} sent successfully to {}", emailType, toEmail);
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.error(
+                        "Resend returned status {} for {}: {}",
+                        response.statusCode(),
+                        toEmail,
+                        response.body()
+                );
+
+                throw new RuntimeException(
+                        "Failed to send " + emailType
+                                + ". Please try again later."
+                );
+            }
+
+            log.info(
+                    "{} sent successfully to {}",
+                    emailType,
+                    toEmail
+            );
 
         } catch (Exception e) {
-            log.error("Failed to send {} to {}", emailType, toEmail, e);
+            log.error(
+                    "Failed to send {} to {}",
+                    emailType,
+                    toEmail,
+                    e
+            );
 
             throw new RuntimeException(
-                    "Failed to send " + emailType + ". Please try again later.",
+                    "Failed to send " + emailType
+                            + ". Please try again later.",
                     e
             );
         }
     }
 
-    private void validateEmailInputs(String toEmail, String otp, String linkToken) {
+    private void validateEmailInputs(
+            String toEmail,
+            String otp,
+            String linkToken
+    ) {
         if (toEmail == null || toEmail.isBlank()) {
             throw new IllegalArgumentException("Email address is required");
         }
@@ -200,7 +282,9 @@ public class EmailService {
         }
 
         if (linkToken != null && linkToken.isBlank()) {
-            throw new IllegalArgumentException("Verification token cannot be blank");
+            throw new IllegalArgumentException(
+                    "Verification token cannot be blank"
+            );
         }
     }
 }
