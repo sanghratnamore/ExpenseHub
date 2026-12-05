@@ -14,6 +14,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -49,30 +50,48 @@ public class UserService {
             throw new RuntimeException("Password must be at least 6 characters");
         }
 
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email is already registered");
+        Optional<User> existingUserOpt =
+                userRepository.findByEmail(request.getEmail());
+
+        User user;
+
+        if (existingUserOpt.isPresent()) {
+            User existingUser = existingUserOpt.get();
+
+            if (existingUser.isEmailVerified()) {
+                throw new RuntimeException("Email is already registered");
+            }
+
+            existingUser.setName(request.getName());
+            existingUser.setPassword(
+                    passwordEncoder.encode(request.getPassword())
+            );
+            existingUser.setPhone(request.getPhone());
+            existingUser.setEmailVerified(false);
+
+            user = userRepository.save(existingUser);
+        } else {
+            user = User.builder()
+                    .name(request.getName())
+                    .email(request.getEmail())
+                    .password(passwordEncoder.encode(request.getPassword()))
+                    .phone(request.getPhone())
+                    .emailVerified(false)
+                    .build();
+
+            user = userRepository.save(user);
         }
 
-        User user = User.builder()
-                .name(request.getName())
-                .email(request.getEmail())
-                .password(passwordEncoder.encode(request.getPassword()))
-                .phone(request.getPhone())
-                .emailVerified(false)
-                .build();
+        categoryService.createDefaultCategories(user);
 
-        User savedUser = userRepository.save(user);
-
-        categoryService.createDefaultCategories(savedUser);
-
-        sendVerificationEmail(savedUser);
+        sendVerificationEmail(user);
 
         return RegisterResponse.builder()
-                .id(savedUser.getId())
-                .name(savedUser.getName())
-                .email(savedUser.getEmail())
-                .phone(savedUser.getPhone())
-                .message("User registered successfully. Please verify your email.")
+                .id(user.getId())
+                .name(user.getName())
+                .email(user.getEmail())
+                .phone(user.getPhone())
+                .message("Verification code sent. Please verify your email.")
                 .build();
     }
 
