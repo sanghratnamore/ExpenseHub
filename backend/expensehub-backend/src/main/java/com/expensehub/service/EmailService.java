@@ -12,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -20,15 +21,18 @@ import java.util.Map;
 @Slf4j
 public class EmailService {
 
-    private static final String RESEND_API_URL =
-            "https://api.resend.com/emails";
+    private static final String MAILJET_API_URL =
+            "https://api.mailjet.com/v3.1/send";
 
     private final ObjectMapper objectMapper;
 
-    @Value("${resend.api-key}")
-    private String resendApiKey;
+    @Value("${mailjet.api-key}")
+    private String mailjetApiKey;
 
-    @Value("${resend.from-email}")
+    @Value("${mailjet.secret-key}")
+    private String mailjetSecretKey;
+
+    @Value("${mailjet.from-email}")
     private String fromEmail;
 
     @Value("${app.base-url}")
@@ -91,7 +95,7 @@ public class EmailService {
                 </div>
                 """.formatted(verificationLink, otp);
 
-        sendEmailViaResend(
+        sendEmailViaMailjet(
                 toEmail,
                 subject,
                 html,
@@ -149,7 +153,7 @@ public class EmailService {
                 </div>
                 """.formatted(resetLink);
 
-        sendEmailViaResend(
+        sendEmailViaMailjet(
                 toEmail,
                 subject,
                 html,
@@ -192,7 +196,7 @@ public class EmailService {
                 </div>
                 """.formatted(otp);
 
-        sendEmailViaResend(
+        sendEmailViaMailjet(
                 toEmail,
                 subject,
                 html,
@@ -200,7 +204,7 @@ public class EmailService {
         );
     }
 
-    private void sendEmailViaResend(
+    private void sendEmailViaMailjet(
             String toEmail,
             String subject,
             String htmlContent,
@@ -208,20 +212,35 @@ public class EmailService {
     ) {
         try {
             Map<String, Object> requestBody = Map.of(
-                    "from", fromEmail,
-                    "to", List.of(toEmail),
-                    "subject", subject,
-                    "html", htmlContent
+                    "Messages", List.of(
+                            Map.of(
+                                    "From", Map.of(
+                                            "Email", fromEmail,
+                                            "Name", "ExpenseHub"
+                                    ),
+                                    "To", List.of(
+                                            Map.of(
+                                                    "Email", toEmail
+                                            )
+                                    ),
+                                    "Subject", subject,
+                                    "HTMLPart", htmlContent
+                            )
+                    )
             );
 
             String jsonBody = objectMapper.writeValueAsString(requestBody);
 
+            String credentials = mailjetApiKey + ":" + mailjetSecretKey;
+            String basicAuth = Base64.getEncoder()
+                    .encodeToString(credentials.getBytes());
+
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(RESEND_API_URL))
+                    .uri(URI.create(MAILJET_API_URL))
                     .timeout(Duration.ofSeconds(20))
                     .header(
                             "Authorization",
-                            "Bearer " + resendApiKey
+                            "Basic " + basicAuth
                     )
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
@@ -234,7 +253,7 @@ public class EmailService {
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 log.error(
-                        "Resend returned status {} for {}: {}",
+                        "Mailjet returned status {} for {}: {}",
                         response.statusCode(),
                         toEmail,
                         response.body()
