@@ -2,11 +2,11 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
+import '../config/api_config.dart';
 import '../services/notification_service.dart';
 
 class AuthService {
-  static const String baseUrl = 'http://10.0.2.2:8080/api/auth';
+  static const String baseUrl = ApiConfig.host;
   static const _storage = FlutterSecureStorage();
 
   Future<Map<String, dynamic>> register({
@@ -15,7 +15,7 @@ class AuthService {
     required String password,
   }) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/register'),
+      Uri.parse('$baseUrl/api/auth/register'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'name': name, 'email': email, 'password': password}),
     );
@@ -28,7 +28,7 @@ class AuthService {
     required String password,
   }) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/login'),
+      Uri.parse('$baseUrl/api/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'email': email, 'password': password}),
     );
@@ -84,7 +84,7 @@ class AuthService {
     }
 
     final response = await http.put(
-      Uri.parse('http://10.0.2.2:8080/api/auth/update-profile'),
+      Uri.parse('$baseUrl/api/auth/update-profile'),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
@@ -118,7 +118,7 @@ class AuthService {
 
     try {
       final response = await http.get(
-        Uri.parse('$baseUrl/budget'),
+        Uri.parse('$baseUrl/api/auth/budget'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
@@ -156,7 +156,7 @@ class AuthService {
       if (token == null) return;
 
       await http.put(
-        Uri.parse('$baseUrl/budget'),
+        Uri.parse('$baseUrl/api/auth/budget'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
@@ -188,7 +188,7 @@ class AuthService {
     }
 
     final response = await http.put(
-      Uri.parse('$baseUrl/change-password'),
+      Uri.parse('$baseUrl/api/auth/change-password'),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
@@ -208,7 +208,7 @@ class AuthService {
     required String otp,
   }) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/verify-otp'),
+      Uri.parse('$baseUrl/api/auth/verify-otp'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'email': email, 'otp': otp}),
     );
@@ -235,7 +235,7 @@ class AuthService {
 
   Future<Map<String, dynamic>> resendOtp({required String email}) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/resend-otp'),
+      Uri.parse('$baseUrl/api/auth/resend-otp'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'email': email}),
     );
@@ -245,7 +245,7 @@ class AuthService {
 
   Future<Map<String, dynamic>> forgotPassword({required String email}) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/forgot-password'),
+      Uri.parse('$baseUrl/api/auth/forgot-password'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'email': email}),
     );
@@ -259,7 +259,7 @@ class AuthService {
     required String newPassword,
   }) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/reset-password'),
+      Uri.parse('$baseUrl/api/auth/reset-password'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'email': email,

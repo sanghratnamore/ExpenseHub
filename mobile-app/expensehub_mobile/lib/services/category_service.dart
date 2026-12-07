@@ -4,11 +4,12 @@ import 'package:expensehub_mobile/services/session_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/api_config.dart';
 import '../models/category.dart';
 import 'auth_service.dart';
 
 class CategoryService {
-  static const String baseUrl = 'http://10.0.2.2:8080/api/categories';
+  static const String baseUrl = '${ApiConfig.host}/api/categories';
 
   final AuthService authService = AuthService();
 

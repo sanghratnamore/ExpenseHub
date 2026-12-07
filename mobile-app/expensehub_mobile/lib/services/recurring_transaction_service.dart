@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:expensehub_mobile/config/api_config.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/recurring_transaction.dart';
@@ -9,7 +10,7 @@ class RecurringTransactionService {
   final AuthService authService = AuthService();
 
   static const String baseUrl =
-      'http://10.0.2.2:8080/api/recurring-transactions';
+      '${ApiConfig.host}/api/recurring-transactions';
 
   Future<Map<String, String>> _getHeaders() async {
     final token = await authService.getToken();

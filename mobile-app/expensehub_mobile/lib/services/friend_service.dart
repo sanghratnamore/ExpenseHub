@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:expensehub_mobile/config/api_config.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -7,7 +8,7 @@ import '../models/friend.dart';
 import '../models/friend_request.dart';
 
 class FriendService {
-  static const String baseUrl = 'http://10.0.2.2:8080/api/friends';
+  static const String baseUrl = '${ApiConfig.host}/api/friends';
   static const _storage = FlutterSecureStorage();
 
   Future<Map<String, String>> _headers() async {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:expensehub_mobile/config/api_config.dart';
 import 'package:expensehub_mobile/services/session_manager.dart';
 import 'package:http/http.dart' as http;
 
@@ -12,8 +13,8 @@ import '../models/settlement_record.dart';
 import '../models/group_expense_detail.dart';
 
 class GroupService {
-  static const String baseUrl = 'http://10.0.2.2:8080/api/groups';
-  static const String friendsBaseUrl = 'http://10.0.2.2:8080/friends';
+  static const String baseUrl = '${ApiConfig.host}/api/groups';
+  static const String friendsBaseUrl = '${ApiConfig.host}/api/friends';
 
   final AuthService authService = AuthService();
 
@@ -275,7 +276,7 @@ class GroupService {
     required String token,
   }) async {
     final response = await http.post(
-      Uri.parse('http://10.0.2.2:8080/api/notifications/device-token'),
+      Uri.parse('${ApiConfig.host}/api/notifications/device-token'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'userId': userId,

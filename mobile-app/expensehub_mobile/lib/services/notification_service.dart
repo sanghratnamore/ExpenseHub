@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 
 class NotificationService {
   final FirebaseMessaging _messaging = FirebaseMessaging.instance;
@@ -45,7 +46,7 @@ class NotificationService {
     required String jwtToken,
   }) async {
     final response = await http.post(
-      Uri.parse('http://10.0.2.2:8080/api/notifications/device-token'),
+      Uri.parse('${ApiConfig.host}/api/notifications/device-token'),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $jwtToken',

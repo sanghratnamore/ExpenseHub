@@ -2,10 +2,11 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../config/api_config.dart';
 import '../models/app_notification.dart';
 
 class AppNotificationService {
-  static const String baseUrl = 'http://10.0.2.2:8080/api/notifications';
+  static const String baseUrl = '${ApiConfig.host}/api/notifications';
 
   Future<Map<String, String>> _headers(String jwtToken) async {
     return {
@@ -102,7 +103,7 @@ class AppNotificationService {
     required String notificationId,
   }) async {
     final response = await http.patch(
-      Uri.parse('$baseUrl/notifications/$notificationId/read'),
+      Uri.parse('${ApiConfig.host}/api/notifications/$notificationId/read'),
       headers: {
         'Authorization': 'Bearer $jwtToken',
         'Content-Type': 'application/json',

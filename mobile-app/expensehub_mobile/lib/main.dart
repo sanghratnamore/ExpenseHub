@@ -24,7 +24,7 @@ Future<void> main() async {
 
   // Initialize notifications before UI starts
   final notificationService = NotificationService();
-  await notificationService.initialize();
+ 
 
   try {
     final token = await notificationService.getToken();

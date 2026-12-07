@@ -2,7 +2,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:expensehub_mobile/services/preload_service.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'local_category_service.dart';
@@ -26,7 +26,7 @@ class SyncService {
 
   static const String groupsCacheKey = 'groups_cache';
 
-  static const String baseUrl = 'http://10.0.2.2:8080/api/transactions';
+  static const String baseUrl = '${ApiConfig.host}/api/transactions';
 
   // Pull groups from server and cache for offline use
   Future<void> syncGroups() async {
@@ -186,7 +186,7 @@ class SyncService {
       // 2. Sync categories
       final catResponse = await http
           .get(
-            Uri.parse('http://10.0.2.2:8080/api/categories/me'),
+            Uri.parse('${ApiConfig.host}/api/categories/me'),
             headers: {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $token',

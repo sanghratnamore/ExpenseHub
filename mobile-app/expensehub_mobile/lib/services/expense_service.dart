@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:expensehub_mobile/config/api_config.dart';
 import 'package:expensehub_mobile/services/session_manager.dart';
 import 'package:http/http.dart' as http;
 
@@ -7,7 +8,7 @@ import '../models/expense.dart';
 import 'auth_service.dart';
 
 class ExpenseService {
-  static const String baseUrl = 'http://10.0.2.2:8080/api/transactions';
+  static const String baseUrl = '${ApiConfig.host}/api/transactions';
   final AuthService authService = AuthService();
 
   Future<List<Expense>> getExpenses() async {

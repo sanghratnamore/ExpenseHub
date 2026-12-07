@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:expensehub_mobile/config/api_config.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../services/auth_service.dart';
@@ -71,7 +72,7 @@ class _AccountInformationScreenState extends State<AccountInformationScreen> {
 
     try {
       final response = await http.put(
-        Uri.parse('http://10.0.2.2:8080/api/auth/update-profile'),
+        Uri.parse('${ApiConfig.host}/api/auth/update-profile'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
